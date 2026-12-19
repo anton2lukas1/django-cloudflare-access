@@ -185,10 +185,10 @@ def check_settings(app_configs: Any = None, **kwargs: Any) -> list[CheckMessage]
 
     paths = raw["PROTECTED_PATHS"]
     if paths is None:
-        from .paths import admin_path
+        from .paths import admin_paths
 
         try:
-            admin_path()
+            admin_paths()
         except ImproperlyConfigured:
             messages.append(
                 Error(
@@ -257,6 +257,15 @@ def _check_notifications(raw: Mapping[str, Any]) -> list[CheckMessage]:
                     f"{_key('NOTIFY_CACHE')} names the cache {cache_alias!r}, which is not "
                     "in settings.CACHES.",
                     id=_id(9),
+                )
+            )
+        elif "dummy" in str(caches_setting[cache_alias].get("BACKEND", "")).lower():
+            messages.append(
+                Warning(
+                    f"{_key('NOTIFY_CACHE')} uses a dummy cache, which remembers nothing: "
+                    "every request to a protected path sends a login mail.",
+                    hint="Point NOTIFY_CACHE at a real cache (Redis, Memcached, database).",
+                    id=_id(9, "W"),
                 )
             )
         elif "locmem" in str(caches_setting[cache_alias].get("BACKEND", "")).lower():
@@ -358,6 +367,30 @@ def check_middleware(app_configs: Any = None, **kwargs: Any) -> list[CheckMessag
                 )
             )
     return messages
+
+
+REPORTER_FILTER = "django_cloudflare_access.reporting.AccessExceptionReporterFilter"
+
+
+@register(TAG, deploy=True)
+def check_error_reports(app_configs: Any = None, **kwargs: Any) -> list[CheckMessage]:
+    """Warn when error reports would show the Access token header."""
+    user = getattr(settings, SETTINGS_NAME, None)
+    if not isinstance(user, Mapping) or not user.get("ENABLED", True):
+        return []
+    from .reporting import AccessExceptionReporterFilter
+
+    current = getattr(settings, "DEFAULT_EXCEPTION_REPORTER_FILTER", "")
+    if isinstance(current, str) and _is_subclass(current, AccessExceptionReporterFilter):
+        return []
+    return [
+        Warning(
+            "Django's error reports (the DEBUG page, mails to ADMINS) show the "
+            "Cf-Access-Jwt-Assertion header, which holds the user's Access token.",
+            hint=f"Set DEFAULT_EXCEPTION_REPORTER_FILTER = {REPORTER_FILTER!r}.",
+            id=_id(10, "W"),
+        )
+    ]
 
 
 def _is_subclass(path: str, target: type) -> bool:

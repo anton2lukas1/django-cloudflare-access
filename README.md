@@ -69,7 +69,7 @@ Cloudflare per request. The only runtime dependencies are Django and
 
 - Python 3.12 or newer
 - Django 6.1 or newer
-- PyJWT 2.8 or newer, with its `crypto` extra (installed automatically)
+- PyJWT 2.10.1 or newer, with its `crypto` extra (installed automatically)
 - A Cloudflare account with your site's DNS proxied through Cloudflare (orange
   cloud), or a Cloudflare Tunnel
 
@@ -164,9 +164,29 @@ CLOUDFLARE_ACCESS = {
 ```
 
 That is all for gate mode: the admin site (wherever `admin.site.urls` is mounted)
-now answers 403 to any request without a valid Access token. Place the middleware
-near the top, so rejected requests cost as little as possible, and after anything
-that rewrites `request.path_info`.
+now answers 403 to any request without a valid Access token. That covers every
+`AdminSite` in your URLconf and, if the admin sits inside `i18n_patterns`, every
+language prefix in `LANGUAGES`. Place the middleware near the top, so rejected
+requests cost as little as possible, and after anything that rewrites
+`request.path_info`.
+
+If a middleware picks the URLconf per request (`request.urlconf`, as django-hosts
+and multi-tenant routers do), the gate cannot see it: set `PROTECTED_PATHS`
+explicitly.
+
+Keep the token out of error reports. Django masks secret-looking request headers
+on its error page and in mails to `ADMINS`, but `Cf-Access-Jwt-Assertion` does not
+look secret to it:
+
+```python
+DEFAULT_EXCEPTION_REPORTER_FILTER = (
+    "django_cloudflare_access.reporting.AccessExceptionReporterFilter"
+)
+```
+
+Error trackers need the same: Sentry, for example, sends request headers unless a
+`before_send` hook drops `Cf-Access-Jwt-Assertion` (`send_default_pii=False` does
+not).
 
 Run `python manage.py check --deploy` to validate the configuration.
 
@@ -180,14 +200,14 @@ Everything lives in one dict, `CLOUDFLARE_ACCESS`. Only `TEAM_DOMAIN` and
 | `ENABLED` | `True` | Master switch. `False` lets every request through unchecked; meant for local development only (a warning check fires when `DEBUG` is `False`). |
 | `TEAM_DOMAIN` | *required* | Your team domain, `myteam.cloudflareaccess.com` or `https://myteam.cloudflareaccess.com`. It is both the token issuer and where the public keys are fetched from. |
 | `AUDIENCE` | *required* | The application's AUD tag, or a list of tags if several Access applications front the same Django site. A token must carry at least one of them. |
-| `PROTECTED_PATHS` | `None` | List of path prefixes the gate protects, matched against `request.path_info` (for example `["/secret-admin/", "/internal/"]`; use `["/"]` for the whole site). `None` protects the admin site, resolved from `reverse("admin:index")` on each request. Prefixes match literally, so end them with `/`. |
+| `PROTECTED_PATHS` | `None` | List of path prefixes the gate protects, matched against `request.path_info` (for example `["/secret-admin/", "/internal/"]`; use `["/"]` for the whole site). `None` protects the admin site: every `AdminSite` in the URLconf, under every language prefix when it uses `i18n_patterns`. Prefixes match literally, so end them with `/`. |
 | `LEEWAY` | `30` | Seconds of clock skew allowed when checking `exp`, `nbf` and `iat` (0–300). |
-| `JWKS_CACHE_SECONDS` | `3600` | How long the fetched public keys are cached before a refresh. |
-| `JWKS_MIN_REFRESH_SECONDS` | `30` | Cooldown between forced refreshes caused by tokens with an unknown key id, so forged key ids cannot turn every request into a call to Cloudflare. |
+| `JWKS_CACHE_SECONDS` | `3600` | How long the fetched public keys are cached before a refresh. If a refresh fails, the last keys that worked are used for up to one more such period. |
+| `JWKS_MIN_REFRESH_SECONDS` | `30` | Cooldown between forced refreshes caused by tokens with an unknown key id, so forged key ids cannot turn every request into a call to Cloudflare. Also the wait between retries after a failed refresh. |
 | `JWKS_TIMEOUT` | `5` | Timeout in seconds for calls to your team domain: the public keys, and the login time for notifications. |
 | `FORBIDDEN_VIEW` | `None` | Callable or dotted path `(request, reason) -> HttpResponse` that builds the 403 response. |
 | `FORBIDDEN_TEMPLATE` | `None` | Template rendered for the 403 response, with `reason` in its context. Used when `FORBIDDEN_VIEW` is not set. |
-| `USER_LOOKUP` | `None` | Login mode and DRF: callable or dotted path `(identity, request) -> user or None`. Default: the one user whose email matches, ignoring case. |
+| `USER_LOOKUP` | `None` | Login mode and DRF: callable or dotted path `(identity, request) -> user or None`. Default: the one user whose email matches, ignoring ASCII case. |
 | `SERVICE_TOKEN_USERS` | `{}` | Login mode and DRF: maps a service token's Client ID (`common_name`) to the username of the user it logs in as. Service tokens not listed here are never logged in. |
 | `NOTIFY_EMAILS` | `[]` | Recipients of the login notification. Empty disables notifications. |
 | `NOTIFY_LOGINS` | `True` | Mail every new login. `False` mails only seat warnings (needs `ACCOUNT_ID` and `API_TOKEN`). |
@@ -272,7 +292,17 @@ AUTHENTICATION_BACKENDS = [
 ```
 
 On a protected path with a valid token, the login middleware looks up the user and
-logs them in. The session cookie then carries the login across the site as usual.
+logs them in. The session cookie then carries the login across the site, until the
+Access token it came from expires: each request on a protected path moves that end
+to its own token's expiry, so someone who keeps working stays logged in, while a
+session revoked in Cloudflare ends in Django too, at the latest when the last token
+runs out. (If `SESSION_COOKIE_AGE` is shorter, it wins.)
+
+Login mode trusts the email in the token, so it is only as strong as your Access
+policy and your identity provider: allow only known people (not "Everyone"), and
+use an identity provider that verifies email addresses (Access's one-time PIN
+does). Emails are matched ignoring ASCII case only; other characters must be
+identical, so look-alike letters cannot match a different account.
 
 What it does **not** do, by design:
 
@@ -282,7 +312,7 @@ What it does **not** do, by design:
   yours to manage. A user without `is_staff` is logged in but still cannot use the
   admin.
 - **It refuses ambiguous matches.** If more than one user has the email (ignoring
-  case), nobody is logged in and a warning is logged.
+  ASCII case), nobody is logged in and a warning is logged.
 - **It skips inactive users** (`is_active=False`).
 - **It does not log in service tokens** unless you map them in
   `SERVICE_TOKEN_USERS`:
@@ -322,6 +352,13 @@ REST_FRAMEWORK = {
 - A valid token: the existing active user (same matching rules as login mode)
   becomes `request.user`, and the `AccessIdentity` becomes `request.auth`. No
   matching user: `AuthenticationFailed`.
+- Unsafe methods (`POST`, `PUT`, `PATCH`, `DELETE`) from people must pass Django's
+  CSRF check, exactly as with DRF's `SessionAuthentication`. The browser sends the
+  `CF_Authorization` cookie with requests that other sites trigger too, and
+  Cloudflare turns that cookie into the token header, so a valid token alone does
+  not show that the user meant the request. Send the `csrftoken` value as
+  `X-CSRFToken`, as you would with session authentication. Service tokens are used
+  by programs, not browsers, and skip the check; use them for scripts.
 
 The class verifies tokens wherever it is used, independent of `PROTECTED_PATHS`.
 The package core never imports DRF.
@@ -357,8 +394,9 @@ How it behaves:
 - **Only on protected paths, only with a valid token.** Denied requests never send
   mail (they are logged instead).
 - **Once per login.** Not once per token: see below.
-- **Never in the way.** The login check and the mail run in a background thread,
-  with timeouts. A failure (SMTP down, cache down, Cloudflare unreachable) is
+- **Never in the way.** The login check and the mail run on two background threads
+  per process, with timeouts. At most 100 jobs wait for them; beyond that a job is
+  dropped with a warning. A failure (SMTP down, cache down, Cloudflare unreachable) is
   logged on the `django_cloudflare_access` logger and dropped; the request is
   neither delayed nor failed.
 - **Service tokens** are not notified unless `NOTIFY_SERVICE_TOKENS` is `True`.
@@ -385,7 +423,8 @@ configured in Cloudflare for this.
 - Logins are remembered for 32 days (Cloudflare's global session lasts one month at
   most), in the cache named by `NOTIFY_CACHE`. Use a cache that all worker
   processes share and that survives restarts, such as the database cache or Redis
-  without key eviction. A cache that forgets only means an extra mail.
+  without key eviction. A cache that forgets only means an extra mail. A dummy cache
+  forgets everything and mails on every request; check `W009` warns about it.
 - The cache holds keyed hashes (HMAC with `SECRET_KEY`) of the user's id and a
   timestamp, nothing else: no token, no email, no plain id. Rotating `SECRET_KEY`
   starts over, which again only means an extra mail.
@@ -428,7 +467,8 @@ CLOUDFLARE_ACCESS = {
 ```
 
 For each new login the package calls
-`GET /accounts/{account_id}/access/users` (all pages) and counts users with
+`GET /accounts/{account_id}/access/users` (all pages, giving up after 60 seconds;
+a count is reused for a minute) and counts users with
 `access_seat` or `gateway_seat` set. That is Cloudflare's own account-wide count,
 so it is correct however many applications or sites you protect. The mail then says, for example,
 `Seats: 12 of 50 used`. From the warning threshold on, the subject gets
@@ -465,6 +505,8 @@ the configuration:
 | `cloudflare_access.W006` | The seat count is configured but `NOTIFY_EMAILS` is empty. |
 | `cloudflare_access.W007` | The gate middleware is not in `MIDDLEWARE`. |
 | `cloudflare_access.W008` | `NOTIFY_LOGINS` is `False` without a seat count, so no mail is ever sent. |
+| `cloudflare_access.W009` | `NOTIFY_CACHE` is a dummy cache, so every request mails. |
+| `cloudflare_access.W010` | With `--deploy`: `DEFAULT_EXCEPTION_REPORTER_FILTER` does not hide the token header. |
 | `cloudflare_access.I001` | Notifications use a per-process memory cache. |
 
 At request time, a configuration that cannot work (no team domain, no audience, an
@@ -501,13 +543,16 @@ For every request to a protected path:
    `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`. It is fetched once per
    process and cached for `JWKS_CACHE_SECONDS`. A token with a key id the cache does
    not know (Cloudflare rotates its keys) triggers one refetch, at most once per
-   `JWKS_MIN_REFRESH_SECONDS`.
+   `JWKS_MIN_REFRESH_SECONDS`. Only one thread fetches at a time. When a scheduled
+   refetch fails, the last key set that worked stays in use for up to one more
+   `JWKS_CACHE_SECONDS`, retried every `JWKS_MIN_REFRESH_SECONDS`, so a short
+   outage at your team domain does not lock everyone out.
 4. The signature, `aud` (one of your AUD tags), `iss` (your team domain), `exp`,
    `nbf` and `iat` are checked with `LEEWAY` seconds of tolerance. `exp`, `iat`,
    `iss` and `aud` must be present. The token must be an application token (`type`
    is `app`) and name a person (`email`) or a service token (`common_name`).
-5. Anything that fails, including an unreachable key set, ends in a 403. Nothing
-   fails open.
+5. Anything that fails, including a key set that cannot be fetched and has no
+   recent copy, ends in a 403. Nothing fails open on the protected paths.
 
 Tokens and claims are never logged; denials are logged with a short reason code.
 
@@ -522,7 +567,8 @@ Tokens and claims are never logged; denials are logged with a short reason code.
   differences only.
 - **Outgoing HTTPS.** The key set, the login time and the seat count are fetched over HTTPS with
   Python's `urllib`, so the server needs outbound access to Cloudflare and a working
-  CA store.
+  CA store. The login time and seat calls never follow a redirect, so the user's
+  token and your API token go to Cloudflare only.
 - **Notifications** may repeat for one login when Cloudflare cannot tell the login
   time, or when the cache forgets (per process, restarted, evicted). See
   [Login notifications](#login-notifications).
@@ -539,9 +585,11 @@ One-time setup:
 1. On PyPI, add a pending trusted publisher for the project
    `django-cloudflare-access`: owner `anton2lukas1`, repository
    `django-cloudflare-access`, workflow `release.yml`, environment `pypi`.
-2. In the GitHub repository, create the environment `pypi` (optionally with required
-   reviewers), and set the repository variable `PYPI_PUBLISHING` to `true`. Until the
-   variable is set, the release workflow only builds and checks.
+2. In the GitHub repository, create the environment `pypi` with a required reviewer
+   and a deployment rule that allows only tags matching `v*`, then set the
+   repository variable `PYPI_PUBLISHING` to `true`. Until the variable is set, the
+   release workflow only builds and checks. The reviewer matters: without it,
+   anyone who can push a tag can publish.
 
 Each release:
 

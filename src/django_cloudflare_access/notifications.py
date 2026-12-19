@@ -23,6 +23,7 @@ a failure is logged and dropped.
 from __future__ import annotations
 
 import logging
+import queue
 import threading
 import time
 from collections.abc import Callable
@@ -33,6 +34,7 @@ from typing import Any
 from django.conf import settings
 from django.core.cache import caches
 from django.core.mail import EmailMessage
+from django.db import connections
 from django.http import HttpRequest
 from django.utils.crypto import salted_hmac
 
@@ -91,12 +93,48 @@ def client_ip(request: HttpRequest) -> str | None:
     return str(value) if value else None
 
 
+#: Background threads per process that do the network work and send the mail.
+WORKERS = 2
+#: Jobs waiting for a worker; further jobs are dropped with a warning.
+MAX_QUEUED = 100
+
+_queue: queue.Queue[tuple[Callable[..., None], tuple[Any, ...]]] = queue.Queue(MAX_QUEUED)
+_workers: list[threading.Thread] = []
+_workers_lock = threading.Lock()
+
+
+def _work() -> None:
+    while True:
+        func, args = _queue.get()
+        try:
+            func(*args)
+        except Exception:
+            logger.exception("Cloudflare Access: notification job failed.")
+        finally:
+            # A database cache or session backend opens a connection per thread.
+            connections.close_all()
+            _queue.task_done()
+
+
 def run_in_background(func: Callable[..., None], *args: Any) -> None:
-    """Run ``func(*args)`` in a daemon thread. Tests replace this to run inline."""
-    thread = threading.Thread(
-        target=func, args=args, name="django-cloudflare-access-notify", daemon=True
-    )
-    thread.start()
+    """Queue ``func(*args)`` for a small pool of daemon threads.
+
+    The pool and its queue are bounded, so a burst of new tokens (or a cache
+    that forgets them) cannot start an unbounded number of threads. Tests
+    replace this to run inline.
+    """
+    with _workers_lock:
+        if not _workers:
+            for number in range(WORKERS):
+                thread = threading.Thread(
+                    target=_work, name=f"django-cloudflare-access-notify-{number}", daemon=True
+                )
+                thread.start()
+                _workers.append(thread)
+    try:
+        _queue.put_nowait((func, args))
+    except queue.Full:
+        logger.warning("Cloudflare Access: too many pending notifications; one was dropped.")
 
 
 def notify_new_session(request: HttpRequest, identity: AccessIdentity, config: Config) -> None:
@@ -187,7 +225,9 @@ def build_message(
     lines += [
         "",
         "If this was not you or someone you expect, revoke the session in the Cloudflare",
-        "dashboard (Zero Trust > Team & Resources > Users) and review your Access policy.",
+        "dashboard (Zero Trust > Team & Resources > Users), review your Access policy, and",
+        "deactivate the matching Django user if there is one: a Django login made through",
+        "Access lasts until the current Access token expires.",
     ]
     return EmailMessage(
         subject=subject,

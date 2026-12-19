@@ -21,8 +21,22 @@ if TYPE_CHECKING:
 logger = logging.getLogger("django_cloudflare_access")
 
 
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def _email_key(value: object) -> str | None:
+    """The email with ASCII letters lower-cased; every other character as is.
+
+    Databases fold case by their own Unicode rules (PostgreSQL's ``UPPER``
+    turns the dotless i, U+0131, into ``I``), so ``__iexact`` alone could match
+    an address spelled with it to the plain ``admin@``. Only ASCII case
+    differences are ignored.
+    """
+    return value.translate(_ASCII_LOWER) if isinstance(value, str) else None
+
+
 def default_user_lookup(identity: AccessIdentity, request: HttpRequest | None) -> Any:
-    """Return the one user whose email matches the identity's, ignoring case.
+    """Return the one user whose email matches the identity's, ignoring ASCII case.
 
     Returns ``None`` when no user or more than one user matches; an ambiguous
     match is never resolved by guessing.
@@ -31,9 +45,11 @@ def default_user_lookup(identity: AccessIdentity, request: HttpRequest | None) -
         return None
     user_model = get_user_model()
     email_field = user_model.get_email_field_name()
-    matches = list(
-        user_model._default_manager.filter(**{f"{email_field}__iexact": identity.email})[:2]
-    )
+    wanted = _email_key(identity.email)
+    candidates = user_model._default_manager.filter(**{f"{email_field}__iexact": identity.email})
+    matches = [
+        user for user in candidates[:20] if _email_key(getattr(user, email_field, None)) == wanted
+    ]
     if len(matches) > 1:
         logger.warning(
             "Cloudflare Access login refused: more than one user has the email of Access user %s.",

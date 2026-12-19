@@ -13,6 +13,8 @@ from django.conf import settings
 
 from django_cloudflare_access import notifications, tokens
 from django_cloudflare_access.conf import get_config
+from django_cloudflare_access.paths import clear_admin_paths
+from django_cloudflare_access.seats import clear_recent
 
 ISSUER = f"https://{settings.TEAM_DOMAIN}"
 REAL_RUN_IN_BACKGROUND = notifications.run_in_background
@@ -140,5 +142,8 @@ def _clear_cache() -> Iterator[None]:
 
     cache.clear()
     get_config.cache_clear()
+    clear_admin_paths()
+    clear_recent()
     yield
     get_config.cache_clear()
+    clear_admin_paths()

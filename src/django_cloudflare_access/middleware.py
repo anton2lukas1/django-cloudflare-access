@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 
+from django.conf import settings
 from django.contrib import auth
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest, HttpResponse
@@ -20,6 +23,8 @@ logger = logging.getLogger("django_cloudflare_access")
 
 #: Session key that binds a login-mode session to the Access identity that made it.
 SESSION_IDENTITY_KEY = "_cloudflare_access_identity"
+#: Session key holding the ``exp`` of the token the session's expiry follows.
+SESSION_EXPIRY_KEY = "_cloudflare_access_expires"
 
 
 class CloudflareAccessMiddleware:
@@ -45,7 +50,7 @@ class CloudflareAccessMiddleware:
             identity = verify_request(request, config)
         except AccessDenied as exc:
             logger.warning(
-                "Cloudflare Access denied %s %s: %s",
+                "Cloudflare Access denied %s %r: %s",
                 request.method,
                 request.path_info,
                 exc.reason,
@@ -80,7 +85,8 @@ class CloudflareAccessLoginMiddleware:
     ``AuthenticationMiddleware`` and after :class:`CloudflareAccessMiddleware`,
     and add ``CloudflareAccessBackend`` to ``AUTHENTICATION_BACKENDS``. It acts
     only on requests the gate has verified, so it logs users in on the
-    protected paths; the session cookie then carries the login as usual.
+    protected paths; the session cookie then carries the login as usual, until
+    the Access token it came from expires.
 
     A session it created is bound to the Access identity: when a different
     Access identity arrives, that session is logged out first. Sessions created
@@ -107,6 +113,7 @@ class CloudflareAccessLoginMiddleware:
             if not _session_from_access(request):
                 return
             if request.session.get(SESSION_IDENTITY_KEY) == key:
+                _end_with_token(request, identity)
                 return
             auth.logout(request)
         user = auth.authenticate(request, cloudflare_access=identity)
@@ -114,3 +121,22 @@ class CloudflareAccessLoginMiddleware:
             return
         auth.login(request, user)
         request.session[SESSION_IDENTITY_KEY] = key
+        _end_with_token(request, identity)
+
+
+def _end_with_token(request: HttpRequest, identity: AccessIdentity) -> None:
+    """End the Django session when the Access token does.
+
+    Otherwise a login would outlive the Access session and a revocation in
+    Cloudflare by up to ``SESSION_COOKIE_AGE``. Each verified request on a
+    protected path moves the end to its token's expiry, so an active user
+    stays logged in while Access keeps issuing tokens.
+    """
+    expires = identity.claims.get("exp")
+    if not isinstance(expires, int) or isinstance(expires, bool):
+        return
+    if expires - time.time() > settings.SESSION_COOKIE_AGE:
+        return  # The default age already ends the session sooner.
+    if request.session.get(SESSION_EXPIRY_KEY) != expires:
+        request.session[SESSION_EXPIRY_KEY] = expires
+        request.session.set_expiry(datetime.fromtimestamp(expires, tz=UTC))

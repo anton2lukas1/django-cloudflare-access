@@ -10,3 +10,6 @@ Store `user:<sub>` / `service:<common_name>` in the session. If a session create
 
 ## Revisit
 If people want Access to be authoritative for all sessions, add a setting to log out mismatching password sessions too.
+
+## Amended 2026-12-19
+The session now ends when the Access token expires. See [D20](D20-login-session-expiry.md).

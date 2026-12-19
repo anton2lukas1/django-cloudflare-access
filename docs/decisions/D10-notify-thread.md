@@ -13,3 +13,6 @@ The request thread only does a cache `add()` (atomic "first seen") and collects 
 
 ## Revisit
 If daemon threads are cut off at process shutdown too often (rare), offer a pluggable dispatcher setting.
+
+## Amended 2026-12-19
+The work runs on two worker threads with a bounded queue instead of a thread per job. See [D21](D21-hardening.md).

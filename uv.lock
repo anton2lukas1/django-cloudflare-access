@@ -300,7 +300,7 @@ test = [
 requires-dist = [
     { name = "django", specifier = ">=6.1" },
     { name = "djangorestframework", marker = "extra == 'drf'", specifier = ">=3.18" },
-    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.8" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10.1" },
 ]
 provides-extras = ["drf"]
 

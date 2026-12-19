@@ -10,13 +10,18 @@ from __future__ import annotations
 
 from typing import Any
 
+from django.http import HttpRequest, HttpResponse
 from rest_framework import exceptions
-from rest_framework.authentication import BaseAuthentication
+from rest_framework.authentication import BaseAuthentication, CSRFCheck
 from rest_framework.request import Request
 
 from .conf import get_config
 from .tokens import AccessDenied, AccessIdentity, get_token, verify_token
 from .users import find_user
+
+
+def _no_response(request: HttpRequest) -> HttpResponse:  # pragma: no cover - never called
+    return HttpResponse()
 
 
 class CloudflareAccessAuthentication(BaseAuthentication):
@@ -28,6 +33,10 @@ class CloudflareAccessAuthentication(BaseAuthentication):
       service token, by ``SERVICE_TOKEN_USERS``) becomes ``request.user`` and
       the identity becomes ``request.auth``. No match raises
       ``AuthenticationFailed``; users are never created.
+    - People's requests must pass Django's CSRF check, like DRF's
+      ``SessionAuthentication``: the browser sends the Access cookie with
+      cross-site requests too, so the token alone does not prove the request
+      was meant. Service tokens are sent by programs, not browsers, and skip it.
 
     Independent of ``PROTECTED_PATHS``: it verifies wherever it is configured.
     """
@@ -54,4 +63,15 @@ class CloudflareAccessAuthentication(BaseAuthentication):
             raise exceptions.AuthenticationFailed(
                 "No active user for this Cloudflare Access identity.", code="no_user"
             )
+        if not identity.is_service_token:
+            self.enforce_csrf(django_request)
         return user, identity
+
+    def enforce_csrf(self, request: HttpRequest) -> None:
+        """Raise ``PermissionDenied`` when the request fails Django's CSRF check."""
+        check = CSRFCheck(_no_response)
+        # Populates request.META["CSRF_COOKIE"], which process_view reads.
+        check.process_request(request)
+        reason = check.process_view(request, None, (), {})  # type: ignore[arg-type]
+        if reason:
+            raise exceptions.PermissionDenied(f"CSRF Failed: {reason}")

@@ -20,7 +20,8 @@ from typing import Any
 
 import jwt
 from django.http import HttpRequest
-from jwt import PyJWK, PyJWKClient
+from django.views.decorators.debug import sensitive_variables
+from jwt import PyJWK, PyJWKClient, PyJWKSet
 
 from . import __version__
 from .conf import Config, get_config
@@ -86,8 +87,12 @@ class AccessIdentity:
 
     @property
     def is_service_token(self) -> bool:
-        """True when the token was issued to a service token, not a person."""
-        return self.common_name is not None and self.email is None
+        """True when the token was issued to a service token, not a person.
+
+        Service tokens carry the Client ID as ``common_name``, no email and an
+        empty ``sub``; anything else is treated as a person.
+        """
+        return self.common_name is not None and self.email is None and not self.sub
 
     @property
     def country(self) -> str | None:
@@ -128,20 +133,60 @@ def _timestamp(value: Any) -> datetime | None:
 
 
 class _KeySet:
-    """One team's JWKS: a cached :class:`PyJWKClient` plus an unknown-``kid`` cooldown."""
+    """One team's JWKS: a cached key set, an unknown-``kid`` cooldown and stale grace.
+
+    Only one thread fetches at a time; the others wait for its result. When a
+    scheduled refetch fails, the last key set that worked is used for up to
+    one more cache period, and the fetch is retried at most once per
+    ``min_refresh_seconds``, so a short outage at the team domain does not
+    lock everyone out at once.
+    """
 
     def __init__(self, url: str, cache_seconds: int, min_refresh_seconds: int, timeout: float):
         self.url = url
+        self.cache_seconds = max(cache_seconds, 1)
         self.min_refresh_seconds = min_refresh_seconds
         self.client = PyJWKClient(
             url,
-            cache_jwk_set=True,
-            lifespan=max(cache_seconds, 1),
+            cache_jwk_set=False,
             timeout=timeout,
             headers={"User-Agent": f"django-cloudflare-access/{__version__}"},
         )
+        self._keys: PyJWKSet | None = None
+        self._fetched_at = float("-inf")
+        self._failed_at = float("-inf")
+        self._fetch_lock = threading.Lock()
         self._lock = threading.Lock()
         self._last_forced_refresh = float("-inf")
+
+    def _fresh(self, now: float) -> bool:
+        return self._keys is not None and now - self._fetched_at < self.cache_seconds
+
+    def _usable_stale(self, now: float) -> bool:
+        return self._keys is not None and now - self._fetched_at < 2 * self.cache_seconds
+
+    def key_set(self, refresh: bool = False) -> PyJWKSet:
+        """The current key set; fetched when expired or when ``refresh`` is set."""
+        if not refresh and self._fresh(time.monotonic()):
+            return self._keys  # type: ignore[return-value]
+        with self._fetch_lock:
+            now = time.monotonic()
+            if not refresh and self._fresh(now):
+                return self._keys  # type: ignore[return-value]  # fetched while waiting
+            if not refresh and now - self._failed_at < self.min_refresh_seconds:
+                if self._usable_stale(now):
+                    return self._keys  # type: ignore[return-value]
+                raise AccessDenied(AccessDenied.JWKS_UNAVAILABLE)
+            try:
+                keys = PyJWKSet.from_dict(self.client.fetch_data())
+            except (jwt.PyJWKClientError, jwt.PyJWKError, jwt.PyJWKSetError) as exc:
+                # Connection errors, non-JSON answers and key sets without usable keys.
+                self._failed_at = now
+                if not refresh and self._usable_stale(now):
+                    return self._keys  # type: ignore[return-value]
+                raise AccessDenied(AccessDenied.JWKS_UNAVAILABLE) from exc
+            self._keys, self._fetched_at = keys, now
+            return keys
 
     def signing_key(self, kid: str) -> PyJWK:
         """Return the key for ``kid``; refetch once per cooldown if it is unknown.
@@ -149,25 +194,19 @@ class _KeySet:
         Raises :class:`AccessDenied` with ``jwks_unavailable`` when the key set
         cannot be fetched and with ``unknown_key`` when no key matches.
         """
-        try:
-            key = _find(self.client.get_jwk_set(), kid)
+        key = _find(self.key_set(), kid)
+        if key is not None:
+            return key
+        with self._lock:
+            # Another thread may have refreshed while this one waited.
+            key = _find(self.key_set(), kid)
             if key is not None:
                 return key
-            with self._lock:
-                # Another thread may have refreshed while this one waited.
-                key = _find(self.client.get_jwk_set(), kid)
-                if key is not None:
-                    return key
-                now = time.monotonic()
-                if now - self._last_forced_refresh < self.min_refresh_seconds:
-                    raise AccessDenied(AccessDenied.UNKNOWN_KEY)
-                self._last_forced_refresh = now
-                key = _find(self.client.get_jwk_set(refresh=True), kid)
-        except jwt.PyJWKClientError as exc:
-            # Connection errors, non-JSON answers and key sets without usable keys.
-            raise AccessDenied(AccessDenied.JWKS_UNAVAILABLE) from exc
-        except jwt.PyJWKError as exc:  # pragma: no cover - malformed key set
-            raise AccessDenied(AccessDenied.JWKS_UNAVAILABLE) from exc
+            now = time.monotonic()
+            if now - self._last_forced_refresh < self.min_refresh_seconds:
+                raise AccessDenied(AccessDenied.UNKNOWN_KEY)
+            self._last_forced_refresh = now
+            key = _find(self.key_set(refresh=True), kid)
         if key is None:
             raise AccessDenied(AccessDenied.UNKNOWN_KEY)
         return key
@@ -208,6 +247,7 @@ def clear_key_sets() -> None:
         _key_sets.clear()
 
 
+@sensitive_variables("token")
 def get_token(request: HttpRequest) -> str | None:
     """Return the Access token: the header if present, else the cookie.
 
@@ -232,6 +272,7 @@ _ERRORS: tuple[tuple[type[Exception], str], ...] = (
 )
 
 
+@sensitive_variables("token")
 def verify_token(token: str, config: Config | None = None) -> AccessIdentity:
     """Verify ``token`` and return its identity, or raise :class:`AccessDenied`.
 
@@ -280,6 +321,7 @@ def verify_token(token: str, config: Config | None = None) -> AccessIdentity:
     return AccessIdentity(claims=claims)
 
 
+@sensitive_variables("token")
 def verify_request(request: HttpRequest, config: Config | None = None) -> AccessIdentity:
     """Find the token on ``request`` and verify it; raise :class:`AccessDenied`."""
     token = get_token(request)

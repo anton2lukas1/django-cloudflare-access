@@ -10,3 +10,6 @@ Lukas's admin lives on secret paths; the default should follow the real admin UR
 
 ## Alternatives
 Regex patterns or URL names: more power, more ways to misconfigure. Can be added later.
+
+## Amended 2026-12-19
+The default covers every admin site and every i18n language prefix. See [D18](D18-admin-paths.md).

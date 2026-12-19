@@ -28,3 +28,7 @@ Lukas, 2026-12-19: "erzeuge ein git repo auf anton2lukas1. eigenes projekt unter
 - [D15](docs/decisions/D15-django-61-only.md) Support only Django 6.1+ (and so Python 3.12+); Lukas's call.
 - [D16](docs/decisions/D16-seat-warnings-only.md) Login mails and seat checks are two opt-ins sharing one mail; `NOTIFY_LOGINS: False` mails only from the seat warning threshold.
 - [D17](docs/decisions/D17-login-time.md) One mail per login: the login time comes from Cloudflare's `get-identity`; cache keys are HMACs; `NOTIFY_DEDUPE` removed.
+- [D18](docs/decisions/D18-admin-paths.md) The default protects every admin site under every language prefix; a per-request URLconf needs `PROTECTED_PATHS`.
+- [D19](docs/decisions/D19-drf-csrf.md) The DRF class enforces CSRF for people; service tokens skip it.
+- [D20](docs/decisions/D20-login-session-expiry.md) Login-mode sessions end when the Access token they came from expires.
+- [D21](docs/decisions/D21-hardening.md) Security-review hardening: no redirects, masked error reports, bounded background work, ASCII-only email folding, key-set grace, CI pins.

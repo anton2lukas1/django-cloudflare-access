@@ -6,7 +6,7 @@ import pytest
 from django.core.checks import run_checks
 from django.test import override_settings
 
-from django_cloudflare_access.checks import check_middleware, check_settings
+from django_cloudflare_access.checks import check_error_reports, check_middleware, check_settings
 
 BASE = {"TEAM_DOMAIN": "testteam.cloudflareaccess.com", "AUDIENCE": "a" * 64}
 GATE = "django_cloudflare_access.middleware.CloudflareAccessMiddleware"
@@ -140,7 +140,7 @@ def test_notify_logins_setting() -> None:
     mail_only = {"NOTIFY_EMAILS": ["a@b.c"], "NOTIFY_CACHE": "shared"}
     caches = {
         "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
-        "shared": {"BACKEND": "django.core.cache.backends.dummy.DummyCache"},
+        "shared": {"BACKEND": "django.core.cache.backends.redis.RedisCache"},
     }
     assert ids(**access(**mail_only, NOTIFY_LOGINS="no"), CACHES=caches) == [
         "cloudflare_access.E009"
@@ -175,3 +175,24 @@ def test_login_middleware_order_and_backend() -> None:
         **access(), MIDDLEWARE=[SESSION, AUTH, LOGIN, GATE], AUTHENTICATION_BACKENDS=[BACKEND]
     ) == ["cloudflare_access.E011"]
     assert ids(**access(), MIDDLEWARE=ok["MIDDLEWARE"]) == ["cloudflare_access.E012"]
+
+
+def test_dummy_notify_cache_warns() -> None:
+    caches = {"default": {"BACKEND": "django.core.cache.backends.dummy.DummyCache"}}
+    assert ids(**access(NOTIFY_EMAILS=["a@b.c"]), CACHES=caches) == ["cloudflare_access.W009"]
+
+
+def test_error_report_filter_check() -> None:
+    with override_settings(**access()):
+        assert [m.id for m in check_error_reports()] == ["cloudflare_access.W010"]
+    with override_settings(
+        **access(),
+        DEFAULT_EXCEPTION_REPORTER_FILTER=(
+            "django_cloudflare_access.reporting.AccessExceptionReporterFilter"
+        ),
+    ):
+        assert check_error_reports() == []
+    assert "cloudflare_access.W010" not in [m.id for m in run_checks(tags=["cloudflare_access"])]
+    assert "cloudflare_access.W010" in [
+        m.id for m in run_checks(tags=["cloudflare_access"], include_deployment_checks=True)
+    ]
