@@ -42,11 +42,11 @@ DEFAULTS: dict[str, Any] = {
     "NOTIFY_SUBJECT_PREFIX": None,
     "NOTIFY_DEDUPE": "sub_iat",
     "NOTIFY_CACHE": "default",
-    "NOTIFY_TIMEOUT": 10,
     "NOTIFY_MAILER": "default",
     "NOTIFY_SERVICE_TOKENS": False,
     "ACCOUNT_ID": None,
     "API_TOKEN": None,
+    "SEAT_API_TIMEOUT": 10,
     "SEAT_LIMIT": 50,
     "SEAT_WARNING_THRESHOLD": 0.8,
 }
@@ -90,11 +90,11 @@ class Config:
     notify_subject_prefix: str | None
     notify_dedupe: str
     notify_cache: str
-    notify_timeout: float
     notify_mailer: str
     notify_service_tokens: bool
     account_id: str | None
     api_token: str | None = field(repr=False)
+    seat_api_timeout: float
     seat_limit: int
     seat_warning_threshold: float
 
@@ -153,11 +153,11 @@ def get_config() -> Config:
         notify_subject_prefix=raw["NOTIFY_SUBJECT_PREFIX"],
         notify_dedupe=str(raw["NOTIFY_DEDUPE"]),
         notify_cache=str(raw["NOTIFY_CACHE"]),
-        notify_timeout=float(raw["NOTIFY_TIMEOUT"]),
         notify_mailer=str(raw["NOTIFY_MAILER"]),
         notify_service_tokens=bool(raw["NOTIFY_SERVICE_TOKENS"]),
         account_id=raw["ACCOUNT_ID"] or None,
         api_token=raw["API_TOKEN"] or None,
+        seat_api_timeout=float(raw["SEAT_API_TIMEOUT"]),
         seat_limit=int(raw["SEAT_LIMIT"]),
         seat_warning_threshold=float(raw["SEAT_WARNING_THRESHOLD"]),
     )

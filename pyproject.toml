@@ -9,23 +9,18 @@ description = "Verify Cloudflare Access JWTs on your Django origin: gate admin p
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 authors = [{ name = "Lukas Schulze" }]
 keywords = ["django", "cloudflare", "cloudflare-access", "zero-trust", "jwt", "admin", "security"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Web Environment",
     "Framework :: Django",
-    "Framework :: Django :: 4.2",
-    "Framework :: Django :: 5.2",
-    "Framework :: Django :: 6.0",
     "Framework :: Django :: 6.1",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
@@ -34,12 +29,12 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "Django>=4.2",
+    "Django>=6.1",
     "PyJWT[crypto]>=2.8",
 ]
 
 [project.optional-dependencies]
-drf = ["djangorestframework>=3.14"]
+drf = ["djangorestframework>=3.18"]
 
 [project.urls]
 Homepage = "https://github.com/anton2lukas1/django-cloudflare-access"
@@ -50,13 +45,13 @@ Issues = "https://github.com/anton2lukas1/django-cloudflare-access/issues"
 test = [
     "pytest>=8",
     "pytest-django>=4.9",
-    "djangorestframework>=3.14",
+    "djangorestframework>=3.18",
 ]
 lint = [
     "ruff>=0.8",
     "mypy>=1.13",
-    "django-stubs>=5.1; python_version >= '3.11'",
-    "djangorestframework-stubs>=3.15; python_version >= '3.11'",
+    "django-stubs>=6.1",
+    "djangorestframework-stubs>=3.18",
 ]
 dev = [
     { include-group = "test" },
@@ -78,15 +73,13 @@ pythonpath = ["."]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 filterwarnings = [
-    "error::DeprecationWarning:django_cloudflare_access",
-    # Django 6.1 deprecates EMAIL_BACKEND in favour of MAILERS; the test settings
-    # (and pytest-django) still use EMAIL_BACKEND so they run on Django 4.2 too.
-    "ignore:.*MAILERS.*",
+    "error::DeprecationWarning",
+    "error::PendingDeprecationWarning",
 ]
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py312"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
@@ -98,6 +91,6 @@ ignore = ["S101", "S105"]
 "tests/**" = ["S106", "S108", "S603"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.12"
 strict = true
 files = ["src"]

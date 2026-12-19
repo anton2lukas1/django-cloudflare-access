@@ -15,12 +15,12 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from django.conf import settings
 from django.core.cache import caches
-from django.core.mail import EmailMessage, get_connection
+from django.core.mail import EmailMessage
 from django.http import HttpRequest
 
 from .conf import Config
@@ -102,7 +102,7 @@ def notify_new_session(request: HttpRequest, identity: AccessIdentity, config: C
             who=str(identity),
             email=identity.email,
             common_name=identity.common_name,
-            time=datetime.now(tz=timezone.utc),
+            time=datetime.now(tz=UTC),
             issued_at=identity.issued_at,
             country=identity.country,
             ip=client_ip(request),
@@ -161,17 +161,6 @@ def build_message(
     )
 
 
-def _send(message: EmailMessage, config: Config) -> None:
-    try:
-        from django.core.mail import mailers  # type: ignore[attr-defined,unused-ignore]
-    except ImportError:  # Django < 6.1: no MAILERS, so pass the timeout ourselves.
-        connection = get_connection(timeout=config.notify_timeout)
-        connection.send_messages([message])
-    else:  # Django 6.1+: the mailer's own settings (MAILERS) hold its timeout.
-        message.send(using=config.notify_mailer)  # type: ignore[call-arg,unused-ignore]
-        del mailers
-
-
 def send_notification(details: LoginDetails, config: Config) -> None:
     """Fetch the seat count if configured, then send the mail. Never raises."""
     seats: SeatUsage | None = None
@@ -186,6 +175,7 @@ def send_notification(details: LoginDetails, config: Config) -> None:
             seats_error = True
             logger.exception("Cloudflare Access: seat count unavailable.")
     try:
-        _send(build_message(details, config, seats, seats_error), config)
+        # The mailer's own MAILERS settings (e.g. OPTIONS["timeout"]) apply.
+        build_message(details, config, seats, seats_error).send(using=config.notify_mailer)
     except Exception:
         logger.exception("Cloudflare Access: could not send the login notification.")

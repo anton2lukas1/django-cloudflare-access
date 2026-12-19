@@ -217,7 +217,7 @@ def check_settings(app_configs: Any = None, **kwargs: Any) -> list[CheckMessage]
     _number(raw, "JWKS_CACHE_SECONDS", 1, None, messages)
     _number(raw, "JWKS_MIN_REFRESH_SECONDS", 0, None, messages)
     _number(raw, "JWKS_TIMEOUT", 0.1, 60, messages, integer=False)
-    _number(raw, "NOTIFY_TIMEOUT", 0.1, 120, messages, integer=False)
+    _number(raw, "SEAT_API_TIMEOUT", 0.1, 120, messages, integer=False)
     _number(raw, "SEAT_LIMIT", 1, None, messages)
     _number(raw, "SEAT_WARNING_THRESHOLD", 0, 1, messages, integer=False)
 
@@ -273,6 +273,25 @@ def _check_notifications(raw: Mapping[str, Any]) -> list[CheckMessage]:
                     "worker processes a login can be notified more than once.",
                     hint="Use a shared cache (Redis, Memcached, database) for exactly one mail.",
                     id=_id(1, "I"),
+                )
+            )
+    mailer = raw["NOTIFY_MAILER"]
+    if emails:
+        mailers_setting = getattr(settings, "MAILERS", None)
+        if mailers_setting is not None and mailer not in mailers_setting:
+            messages.append(
+                Error(
+                    f"{_key('NOTIFY_MAILER')} names the mailer {mailer!r}, which is not in "
+                    "settings.MAILERS.",
+                    id=_id(9),
+                )
+            )
+        elif mailers_setting is None and mailer != "default":
+            messages.append(
+                Error(
+                    f"{_key('NOTIFY_MAILER')} is {mailer!r} but settings.MAILERS is not set.",
+                    hint="Configure MAILERS, or leave NOTIFY_MAILER at 'default'.",
+                    id=_id(9),
                 )
             )
     account, token = raw["ACCOUNT_ID"], raw["API_TOKEN"]

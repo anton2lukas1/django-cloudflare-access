@@ -99,7 +99,10 @@ def test_service_tokens_can_be_notified(client: Client, service_token: str) -> N
     assert "Service token: client-id.access" in mail.outbox[0].body
 
 
-@override_settings(CLOUDFLARE_ACCESS=BASE, EMAIL_BACKEND="tests.test_notifications.FailingBackend")
+@override_settings(
+    CLOUDFLARE_ACCESS=BASE,
+    MAILERS={"default": {"BACKEND": "tests.test_notifications.FailingBackend"}},
+)
 def test_mail_failure_is_logged_and_request_succeeds(
     client: Client, make_token: TokenFactory, caplog: pytest.LogCaptureFixture
 ) -> None:

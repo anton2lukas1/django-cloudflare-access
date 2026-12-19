@@ -9,6 +9,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Requires Python 3.12+ and Django 6.1+.
+
 - Local verification of Cloudflare Access JWTs: RS256 signature against the team
   JWKS (cached per team, refetched on unknown key ids with a cooldown), audience,
   issuer, `exp`, `nbf` and `iat` with leeway; header first, cookie fallback.
