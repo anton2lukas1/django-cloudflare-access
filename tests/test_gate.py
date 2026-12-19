@@ -121,4 +121,4 @@ def test_denials_are_logged_without_token(
     token = make_token(aud=["b" * 64])
     get(client, "/secret-admin/", token)
     messages = [r.getMessage() for r in caplog.records if r.name == "django_cloudflare_access"]
-    assert messages == ["Cloudflare Access denied GET /secret-admin/: invalid_audience"]
+    assert messages == ["Cloudflare Access denied GET '/secret-admin/': invalid_audience"]

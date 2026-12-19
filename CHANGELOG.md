@@ -28,3 +28,22 @@ All notable changes to this project are documented here. The format follows
   warning threshold.
 - System checks for the `CLOUDFLARE_ACCESS` settings and the middleware order;
   `ENABLED` switch for local development.
+- `django_cloudflare_access.reporting.AccessExceptionReporterFilter`, which hides the
+  `Cf-Access-Jwt-Assertion` header in Django's error reports; checks W009 (dummy
+  notification cache) and W010 (`--deploy`: filter not configured).
+
+### Security
+
+- The default protection covers every `AdminSite`, under every language prefix
+  when the admin sits inside `i18n_patterns` (before, only the active language's
+  prefix was protected).
+- The DRF class enforces CSRF for people, like `SessionAuthentication`.
+- Login-mode sessions end when the Access token they came from expires.
+- The login-time and seat calls refuse redirects and non-https URLs.
+- Background notification work runs on two worker threads with a bounded queue;
+  the seat count is capped at 60 seconds and reused for a minute.
+- Email matching ignores ASCII case only; service tokens must have an empty `sub`;
+  the denied path is logged with `repr`.
+- The key set is fetched by one thread at a time, and the last good key set bridges
+  a failed refresh for up to one more cache period.
+- Requires PyJWT 2.10.1 or newer.

@@ -10,3 +10,6 @@ Module-level `_KeySet` per (certs URL, cache settings), wrapping `PyJWKClient(ca
 
 ## Revisit
 When the minimum PyJWT version has `cooldown_duration`, the wrapper could shrink.
+
+## Amended 2026-12-19
+The package now caches the key set itself (single fetch, stale grace after a failed refresh). See [D21](D21-hardening.md).

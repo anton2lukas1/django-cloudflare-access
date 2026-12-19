@@ -31,6 +31,9 @@ class ApiWhoami(APIView):
     def get(self, request: Request) -> Response:
         return Response({"user": request.user.get_username(), "email": request.auth.email})
 
+    def post(self, request: Request) -> Response:
+        return self.get(request)
+
 
 urlpatterns = [
     path("secret-admin/", admin.site.urls),

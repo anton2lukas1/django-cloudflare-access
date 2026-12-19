@@ -10,34 +10,24 @@ indicating when the user logged in". All tokens issued from one login share it.
 
 from __future__ import annotations
 
-import json
-import urllib.request
 from typing import Any
 
-from . import __version__
-from .conf import Config
+from django.views.decorators.debug import sensitive_variables
 
-#: Cloudflare's identity documents are a few KB; refuse anything much larger.
-MAX_RESPONSE_BYTES = 1_000_000
+from ._http import get_json
+from .conf import Config
 
 
 class IdentityError(Exception):
     """The login time could not be fetched. The message never contains the token."""
 
 
+@sensitive_variables("token")
 def _get(url: str, token: str, timeout: float) -> Any:
-    request = urllib.request.Request(  # noqa: S310 - https URL of the configured team
-        url,
-        headers={
-            "Cookie": f"CF_Authorization={token}",
-            "Accept": "application/json",
-            "User-Agent": f"django-cloudflare-access/{__version__}",
-        },
-    )
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
-        return json.loads(response.read(MAX_RESPONSE_BYTES))
+    return get_json(url, {"Cookie": f"CF_Authorization={token}"}, timeout)
 
 
+@sensitive_variables("token")
 def fetch_login_time(config: Config, token: str, sub: str) -> int:
     """Return when the user of ``token`` logged in, as Unix time.
 
