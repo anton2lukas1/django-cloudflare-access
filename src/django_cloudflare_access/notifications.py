@@ -1,25 +1,32 @@
-"""Optional mail when a new Cloudflare Access session is first seen.
+"""Optional mail when someone logs in through Cloudflare Access.
 
-Two opt-ins share one mail. ``NOTIFY_EMAILS`` mails every new session;
+Two opt-ins share one mail. ``NOTIFY_EMAILS`` mails every new login;
 ``ACCOUNT_ID`` plus ``API_TOKEN`` add the seat count to it. With
 ``NOTIFY_LOGINS = False`` the same mail goes out only when the seat count has
 reached the warning threshold.
 
-The gate calls :func:`notify_new_session` for every verified request. A cheap
-cache check decides whether this token belongs to a session seen before; only
-a new session schedules work. The seat count and the mail run in a background
-thread with short timeouts, so they never delay or fail the request; a failure
-is logged and dropped.
+A login is recognised in two steps:
+
+1. On the request thread, a cheap cache check decides whether the application
+   token was seen before. Repeat requests with the same token stop here.
+2. In a background thread, Cloudflare's ``get-identity`` endpoint says when the
+   user actually logged in (see :mod:`django_cloudflare_access.identity`).
+   Tokens that Cloudflare re-issues silently, and the tokens of other Access
+   applications, share that login time, so they do not mail again.
+
+The cache only holds keyed hashes (HMAC with ``SECRET_KEY``) of the user's id
+and a timestamp, never the token, the email or the plain id. All network work
+runs in the background with timeouts, so it never delays or fails the request;
+a failure is logged and dropped.
 """
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -27,18 +34,20 @@ from django.conf import settings
 from django.core.cache import caches
 from django.core.mail import EmailMessage
 from django.http import HttpRequest
+from django.utils.crypto import salted_hmac
 
 from .conf import Config
+from .identity import IdentityError, fetch_login_time
 from .seats import SeatInfoError, SeatUsage, fetch_seat_usage
-from .tokens import AccessIdentity
+from .tokens import AccessIdentity, get_token
 
 logger = logging.getLogger("django_cloudflare_access")
 
-CACHE_PREFIX = "django_cloudflare_access:session:"
-#: How long a dedupe entry outlives the token, so a slow clock does not re-notify.
+CACHE_PREFIX = "django_cloudflare_access:"
+#: How long a token entry outlives the token, so a slow clock does not re-check.
 DEDUPE_GRACE_SECONDS = 300
-#: Fallback dedupe lifetime for tokens without ``exp`` (cannot happen after verification).
-DEFAULT_DEDUPE_SECONDS = 86400
+#: How long a login is remembered. Cloudflare's global session lasts one month at most.
+LOGIN_DEDUPE_SECONDS = 32 * 86400
 
 
 @dataclass(frozen=True)
@@ -49,27 +58,31 @@ class LoginDetails:
     email: str | None
     common_name: str | None
     time: datetime
-    issued_at: datetime | None
+    logged_in: datetime | None
+    """When the user logged in, or the token's issue time if Cloudflare did not say."""
+    login_confirmed: bool
     country: str | None
     ip: str | None
     path: str
     host: str
 
 
-def dedupe_key(identity: AccessIdentity, config: Config) -> str:
-    """Return the cache key that identifies the Access session of ``identity``.
+@dataclass(frozen=True)
+class SessionToken:
+    """What the background work needs to find the login. Never logged."""
 
-    ``sub_iat`` (the default) keys on the user and the token's issue time: each
-    application token Cloudflare issues counts as a session. ``identity_nonce``
-    keys on the nonce Cloudflare puts in the token and falls back to ``sub_iat``
-    when the claim is missing.
-    """
-    who = identity.sub or identity.common_name or identity.email or ""
-    if config.notify_dedupe == "identity_nonce" and identity.identity_nonce:
-        raw = f"nonce:{who}:{identity.identity_nonce}"
-    else:
-        raw = f"iat:{who}:{identity.claims.get('iat')}"
-    return CACHE_PREFIX + hashlib.sha256(raw.encode()).hexdigest()
+    who: str
+    issued_at: int | None
+    is_service_token: bool
+    token: str = field(repr=False)
+
+
+def cache_key(kind: str, who: str, timestamp: object) -> str:
+    """A cache key for ``kind`` (``token`` or ``login``) that reveals neither value."""
+    digest = salted_hmac(
+        "django_cloudflare_access.notifications", f"{kind}:{who}:{timestamp}", algorithm="sha256"
+    ).hexdigest()
+    return f"{CACHE_PREFIX}{kind}:{digest}"
 
 
 def client_ip(request: HttpRequest) -> str | None:
@@ -87,7 +100,7 @@ def run_in_background(func: Callable[..., None], *args: Any) -> None:
 
 
 def notify_new_session(request: HttpRequest, identity: AccessIdentity, config: Config) -> None:
-    """Schedule the notification mail if ``identity`` starts a new session.
+    """Schedule the login check if ``identity`` carries a token not seen before.
 
     Never raises: problems are logged and the request carries on.
     """
@@ -98,19 +111,26 @@ def notify_new_session(request: HttpRequest, identity: AccessIdentity, config: C
     if identity.is_service_token and not config.notify_service_tokens:
         return
     try:
+        who = identity.sub or identity.common_name or identity.email or ""
+        iat = identity.claims.get("iat")
         exp = identity.claims.get("exp")
-        if isinstance(exp, (int, float)):
-            lifetime = int(exp - time.time()) + config.leeway + DEDUPE_GRACE_SECONDS
-        else:  # pragma: no cover - exp is a required claim
-            lifetime = DEFAULT_DEDUPE_SECONDS
-        if not caches[config.notify_cache].add(dedupe_key(identity, config), 1, max(lifetime, 60)):
+        lifetime = int(exp - time.time()) if isinstance(exp, (int, float)) else 0
+        lifetime += config.leeway + DEDUPE_GRACE_SECONDS
+        if not caches[config.notify_cache].add(cache_key("token", who, iat), 1, max(lifetime, 60)):
             return
+        session = SessionToken(
+            who=who,
+            issued_at=iat if isinstance(iat, int) else None,
+            is_service_token=identity.is_service_token,
+            token=get_token(request) or "",
+        )
         details = LoginDetails(
             who=str(identity),
             email=identity.email,
             common_name=identity.common_name,
             time=datetime.now(tz=UTC),
-            issued_at=identity.issued_at,
+            logged_in=identity.issued_at,
+            login_confirmed=False,
             country=identity.country,
             ip=client_ip(request),
             path=request.path,
@@ -119,11 +139,20 @@ def notify_new_session(request: HttpRequest, identity: AccessIdentity, config: C
     except Exception:
         logger.exception("Cloudflare Access: could not check for a new session to notify.")
         return
-    run_in_background(send_notification, details, config)
+    run_in_background(send_notification, details, config, session)
 
 
 def _format_time(value: datetime | None) -> str:
     return value.strftime("%Y-%m-%d %H:%M:%S UTC") if value else "unknown"
+
+
+def _login_line(details: LoginDetails) -> str:
+    when = _format_time(details.logged_in)
+    if details.login_confirmed:
+        return f"Logged in:    {when}"
+    if details.common_name and not details.email:  # service tokens have no login
+        return f"Token issued: {when}"
+    return f"Token issued: {when} (login time unavailable)"
 
 
 def build_message(
@@ -137,7 +166,7 @@ def build_message(
         subject += f" (seats {seats.used}/{seats.limit})"
 
     lines = [
-        f"A new Cloudflare Access session reached {details.host}.",
+        f"Someone logged in through Cloudflare Access and reached {details.host}.",
         "",
     ]
     if details.email:
@@ -146,7 +175,7 @@ def build_message(
         lines.append(f"Service token: {details.common_name}")
     lines += [
         f"Time:         {_format_time(details.time)}",
-        f"Token issued: {_format_time(details.issued_at)}",
+        _login_line(details),
         f"Country:      {details.country or 'unknown'}",
         f"IP:           {details.ip or 'unknown'}",
         f"Path:         {details.path}",
@@ -168,12 +197,44 @@ def build_message(
     )
 
 
-def send_notification(details: LoginDetails, config: Config) -> None:
-    """Fetch the seat count if configured, then send the mail. Never raises.
+def _login_time(session: SessionToken, config: Config) -> int | None:
+    """When the session's user logged in, per Cloudflare; ``None`` if unknown."""
+    if session.is_service_token or not session.token:
+        return None
+    try:
+        return fetch_login_time(config, session.token, session.who)
+    except IdentityError as exc:
+        logger.warning("Cloudflare Access: login time unavailable (%s).", exc)
+    except Exception:
+        logger.exception("Cloudflare Access: login time unavailable.")
+    return None
 
-    With ``NOTIFY_LOGINS`` off, the mail is sent only when the seat count is at
-    or above the warning threshold; an unavailable seat count is only logged.
+
+def send_notification(details: LoginDetails, config: Config, session: SessionToken) -> None:
+    """Mail once per login, with the seat count if configured. Never raises.
+
+    If Cloudflare does not say when the user logged in, the token's issue time
+    stands in for it: a silently re-issued token may then mail again, but a
+    login is never missed. With ``NOTIFY_LOGINS`` off, the mail is sent only
+    when the seat count is at or above the warning threshold; an unavailable
+    seat count is only logged.
     """
+    login_time = _login_time(session, config)
+    if login_time is not None:
+        details = replace(
+            details,
+            logged_in=datetime.fromtimestamp(login_time, tz=UTC),
+            login_confirmed=True,
+        )
+    login = login_time if login_time is not None else f"token:{session.issued_at}"
+    try:
+        key = cache_key("login", session.who, login)
+        if not caches[config.notify_cache].add(key, 1, LOGIN_DEDUPE_SECONDS):
+            return
+    except Exception:
+        logger.exception("Cloudflare Access: could not check for a new login to notify.")
+        return
+
     seats: SeatUsage | None = None
     seats_error = False
     if config.seats_enabled:

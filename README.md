@@ -184,16 +184,15 @@ Everything lives in one dict, `CLOUDFLARE_ACCESS`. Only `TEAM_DOMAIN` and
 | `LEEWAY` | `30` | Seconds of clock skew allowed when checking `exp`, `nbf` and `iat` (0–300). |
 | `JWKS_CACHE_SECONDS` | `3600` | How long the fetched public keys are cached before a refresh. |
 | `JWKS_MIN_REFRESH_SECONDS` | `30` | Cooldown between forced refreshes caused by tokens with an unknown key id, so forged key ids cannot turn every request into a call to Cloudflare. |
-| `JWKS_TIMEOUT` | `5` | Timeout in seconds for fetching the public keys. |
+| `JWKS_TIMEOUT` | `5` | Timeout in seconds for calls to your team domain: the public keys, and the login time for notifications. |
 | `FORBIDDEN_VIEW` | `None` | Callable or dotted path `(request, reason) -> HttpResponse` that builds the 403 response. |
 | `FORBIDDEN_TEMPLATE` | `None` | Template rendered for the 403 response, with `reason` in its context. Used when `FORBIDDEN_VIEW` is not set. |
 | `USER_LOOKUP` | `None` | Login mode and DRF: callable or dotted path `(identity, request) -> user or None`. Default: the one user whose email matches, ignoring case. |
 | `SERVICE_TOKEN_USERS` | `{}` | Login mode and DRF: maps a service token's Client ID (`common_name`) to the username of the user it logs in as. Service tokens not listed here are never logged in. |
 | `NOTIFY_EMAILS` | `[]` | Recipients of the login notification. Empty disables notifications. |
-| `NOTIFY_LOGINS` | `True` | Mail every new session. `False` mails only seat warnings (needs `ACCOUNT_ID` and `API_TOKEN`). |
+| `NOTIFY_LOGINS` | `True` | Mail every new login. `False` mails only seat warnings (needs `ACCOUNT_ID` and `API_TOKEN`). |
 | `NOTIFY_FROM_EMAIL` | `None` | Sender; defaults to `DEFAULT_FROM_EMAIL`. |
 | `NOTIFY_SUBJECT_PREFIX` | `None` | Subject prefix; defaults to `EMAIL_SUBJECT_PREFIX`. |
-| `NOTIFY_DEDUPE` | `"sub_iat"` | What counts as a new session: `"sub_iat"` (user plus token issue time) or `"identity_nonce"` (see [Login notifications](#login-notifications)). |
 | `NOTIFY_CACHE` | `"default"` | Cache alias used to remember sessions already notified. |
 | `NOTIFY_MAILER` | `"default"` | The `MAILERS` alias used to send the notification. |
 | `NOTIFY_SERVICE_TOKENS` | `False` | Also notify for sessions of service tokens. |
@@ -333,7 +332,7 @@ There are two opt-ins, and they share one mail:
 
 | You set | You get |
 | --- | --- |
-| `NOTIFY_EMAILS` | A mail for every new session. |
+| `NOTIFY_EMAILS` | A mail for every new login. |
 | `NOTIFY_EMAILS`, `ACCOUNT_ID`, `API_TOKEN` | The same mail, with the seat count in it. |
 | `NOTIFY_EMAILS`, `ACCOUNT_ID`, `API_TOKEN`, `NOTIFY_LOGINS: False` | That mail only when the seat count has reached the warning threshold. |
 
@@ -350,61 +349,50 @@ CLOUDFLARE_ACCESS = {
 The mail goes through Django's mail framework with the mailer named by
 `NOTIFY_MAILER` (`MAILERS["default"]` unless you change it). Its timeout is the
 mailer's own, so set one in its `OPTIONS` (for SMTP, `"timeout": 10`). It contains the user's email, the
-time, the time the token was issued, the country claim, the client IP
+time, when the user logged in, the country claim, the client IP
 (`CF-Connecting-IP`, falling back to `REMOTE_ADDR`), the host and the path.
 
 How it behaves:
 
 - **Only on protected paths, only with a valid token.** Denied requests never send
   mail (they are logged instead).
-- **Once per session.** The first request of a session sends the mail; later
-  requests with the same token do not. Sessions are remembered in the cache
-  (`NOTIFY_CACHE`) until the token expires. Use a cache shared by all worker
-  processes (Redis, Memcached, the database cache); with the per-process
-  `LocMemCache`, each worker sends its own mail for the same session.
-- **Never in the way.** The mail is sent from a background thread, with a timeout.
-  A failure (SMTP down, cache down, seat API down) is logged on the
-  `django_cloudflare_access` logger and dropped; the request is neither delayed
-  nor failed.
+- **Once per login.** Not once per token: see below.
+- **Never in the way.** The login check and the mail run in a background thread,
+  with timeouts. A failure (SMTP down, cache down, Cloudflare unreachable) is
+  logged on the `django_cloudflare_access` logger and dropped; the request is
+  neither delayed nor failed.
 - **Service tokens** are not notified unless `NOTIFY_SERVICE_TOKENS` is `True`.
 
-### What counts as a new session
+### One mail per login
 
-`NOTIFY_DEDUPE = "sub_iat"` (the default) treats each application token as a
-session: the user's id plus the token's issue time. That is simple and documented
-behaviour, but see the caveat below.
+Cloudflare hands your site a new token more often than people log in: each Access
+application gets its own token, and when an application session runs out while
+the login is still valid, Cloudflare silently issues a fresh one. Mailing per token
+would therefore mail without a login.
 
-`NOTIFY_DEDUPE = "identity_nonce"` keys on the `identity_nonce` claim instead (and
-falls back to `sub_iat` when it is missing). Cloudflare documents the claim only as
-"a cache key used to get the user's identity"; if, as its name suggests, it stays
-the same for all application tokens issued from one login, this option mails once
-per actual login rather than once per application token. Because that behaviour is
-not documented, it is opt-in.
+So the first time a token shows up, the package asks Cloudflare when its user
+logged in (`https://<team>.cloudflareaccess.com/cdn-cgi/access/get-identity`,
+which documents its `iat` as "the timestamp indicating when the user logged in").
+Every token issued from one login shares that time, so the package mails once per
+login, however many applications or renewed tokens follow. Nothing needs to be
+configured in Cloudflare for this.
 
-### Several Access applications
+- Each token is looked up once. Later requests with the same token only hit the
+  cache.
+- If Cloudflare cannot be asked (network error, timeout), the token's own issue time
+  stands in for the login time and the mail says `login time unavailable`. A
+  renewed token may then mail again; a login is never missed.
+- Logins are remembered for 32 days (Cloudflare's global session lasts one month at
+  most), in the cache named by `NOTIFY_CACHE`. Use a cache that all worker
+  processes share and that survives restarts, such as the database cache or Redis
+  without key eviction. A cache that forgets only means an extra mail.
+- The cache holds keyed hashes (HMAC with `SECRET_KEY`) of the user's id and a
+  timestamp, nothing else: no token, no email, no plain id. Rotating `SECRET_KEY`
+  starts over, which again only means an extra mail.
 
-Each Access application issues its own token, with its own issue time. If one
-Django site sits behind two applications (two hosts, or two paths with separate
-applications), one login that visits both sends two mails, one per application.
-A Django site behind several applications needs a shared cache for this to stay
-at one mail per application; separate Django sites each send their own.
-
-This affects only the mails, never the seat count: seats are counted by
-Cloudflare per person across the whole account, and the seat info below reads that
-count from Cloudflare's API instead of counting logins.
-
-### Caveat: a new token is not always a new PIN
-
-Access has two sessions: the **global session** at your team domain (created when
-someone enters a PIN) and the **application session** (the token your site sees).
-When the application session expires while the global one is still valid,
-Cloudflare silently issues a new application token, without a new PIN. With the
-default dedupe, that new token triggers another notification although nobody logged
-in again.
-
-**Recommendation:** set the application's session duration equal to the global
-session duration (**Settings > Authentication > Global session timeout**). Then a
-new application token practically always means a new login.
+The seat count is not affected by any of this: seats are counted by Cloudflare
+per person across the whole account, and the seat info below reads that count from
+Cloudflare's API.
 
 ## Seat info in notifications
 
@@ -439,7 +427,7 @@ CLOUDFLARE_ACCESS = {
 }
 ```
 
-For each new session the package calls
+For each new login the package calls
 `GET /accounts/{account_id}/access/users` (all pages) and counts users with
 `access_seat` or `gateway_seat` set. That is Cloudflare's own account-wide count,
 so it is correct however many applications or sites you protect. The mail then says, for example,
@@ -447,7 +435,7 @@ so it is correct however many applications or sites you protect. The mail then s
 `(seats 41/50)` and the body says how many are left; at the limit it says that new
 users cannot log in. If the API call fails, the mail says `seats unavailable` and
 the failure is logged without the token. With `NOTIFY_LOGINS: False`, the seat
-count is still checked for every new session, and the login mail goes out only
+count is still checked for every new login, and the login mail goes out only
 from the warning threshold on (`(seats 41/50)` in the subject); below it, or when
 the API call fails, nothing is sent and a failure is only logged.
 
@@ -532,11 +520,11 @@ Tokens and claims are never logged; denials are logged with a short reason code.
   (under `STATIC_URL`) are not protected, which is usually fine.
 - **Clock.** Keep the server's clock synchronized (NTP). `LEEWAY` absorbs small
   differences only.
-- **Outgoing HTTPS.** The key set (and the seat API) are fetched over HTTPS with
+- **Outgoing HTTPS.** The key set, the login time and the seat count are fetched over HTTPS with
   Python's `urllib`, so the server needs outbound access to Cloudflare and a working
   CA store.
-- **Notifications** may repeat for one login when the application session is
-  shorter than the global session, or when the cache is per process. See
+- **Notifications** may repeat for one login when Cloudflare cannot tell the login
+  time, or when the cache forgets (per process, restarted, evicted). See
   [Login notifications](#login-notifications).
 - **Async.** The middleware is synchronous; under ASGI, Django runs it in a thread.
 

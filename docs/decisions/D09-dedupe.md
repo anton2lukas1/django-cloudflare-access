@@ -1,5 +1,7 @@
 # D09 Notification dedupe defaults to (sub, iat); identity_nonce is an opt-in setting.
 
+**Superseded by [D17](D17-login-time.md)** (2026-12-19): one mail per login via `get-identity`; `NOTIFY_DEDUPE` was removed.
+
 Date: 2026-12-19
 
 ## Context

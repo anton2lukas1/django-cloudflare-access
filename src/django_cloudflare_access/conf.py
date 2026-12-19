@@ -41,7 +41,6 @@ DEFAULTS: dict[str, Any] = {
     "NOTIFY_LOGINS": True,
     "NOTIFY_FROM_EMAIL": None,
     "NOTIFY_SUBJECT_PREFIX": None,
-    "NOTIFY_DEDUPE": "sub_iat",
     "NOTIFY_CACHE": "default",
     "NOTIFY_MAILER": "default",
     "NOTIFY_SERVICE_TOKENS": False,
@@ -51,8 +50,6 @@ DEFAULTS: dict[str, Any] = {
     "SEAT_LIMIT": 50,
     "SEAT_WARNING_THRESHOLD": 0.8,
 }
-
-NOTIFY_DEDUPE_CHOICES = ("sub_iat", "identity_nonce")
 
 
 def normalize_team_domain(value: str) -> str:
@@ -88,10 +85,9 @@ class Config:
     service_token_users: Mapping[str, str]
     notify_emails: tuple[str, ...]
     notify_logins: bool
-    """Mail every new session; ``False`` mails only seat warnings."""
+    """Mail every new login; ``False`` mails only seat warnings."""
     notify_from_email: str | None
     notify_subject_prefix: str | None
-    notify_dedupe: str
     notify_cache: str
     notify_mailer: str
     notify_service_tokens: bool
@@ -155,7 +151,6 @@ def get_config() -> Config:
         notify_logins=bool(raw["NOTIFY_LOGINS"]),
         notify_from_email=raw["NOTIFY_FROM_EMAIL"],
         notify_subject_prefix=raw["NOTIFY_SUBJECT_PREFIX"],
-        notify_dedupe=str(raw["NOTIFY_DEDUPE"]),
         notify_cache=str(raw["NOTIFY_CACHE"]),
         notify_mailer=str(raw["NOTIFY_MAILER"]),
         notify_service_tokens=bool(raw["NOTIFY_SERVICE_TOKENS"]),

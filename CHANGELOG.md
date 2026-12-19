@@ -21,8 +21,9 @@ All notable changes to this project are documented here. The format follows
   tokens only through `SERVICE_TOKEN_USERS`.
 - `django_cloudflare_access.drf.CloudflareAccessAuthentication` behind the `[drf]`
   extra.
-- Login notification mail on the first request of a new Access session, deduplicated
-  via the cache, sent in the background; optional seat count from the Cloudflare API.
+- Login notification mail, once per actual login: the login time comes from
+  Cloudflare's `get-identity`, so renewed tokens and other Access applications do
+  not mail again; the cache holds only keyed hashes; sent in the background; optional seat count from the Cloudflare API.
   `NOTIFY_LOGINS: False` sends the same mail only when the seat count reaches the
   warning threshold.
 - System checks for the `CLOUDFLARE_ACCESS` settings and the middleware order;

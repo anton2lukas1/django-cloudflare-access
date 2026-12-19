@@ -115,7 +115,6 @@ def test_service_token_users_shape() -> None:
 
 def test_notification_settings() -> None:
     assert ids(**access(NOTIFY_EMAILS=[1])) == ["cloudflare_access.E009", "cloudflare_access.I001"]
-    assert ids(**access(NOTIFY_DEDUPE="email")) == ["cloudflare_access.E009"]
     assert ids(**access(NOTIFY_EMAILS=["a@b.c"], NOTIFY_CACHE="nope")) == ["cloudflare_access.E009"]
     assert ids(**access(NOTIFY_EMAILS=["a@b.c"])) == ["cloudflare_access.I001"]
     assert ids(**access(NOTIFY_EMAILS=["a@b.c"], NOTIFY_MAILER="alerts")) == [
