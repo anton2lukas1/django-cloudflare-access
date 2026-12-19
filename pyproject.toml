@@ -77,6 +77,12 @@ DJANGO_SETTINGS_MODULE = "tests.settings"
 pythonpath = ["."]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+filterwarnings = [
+    "error::DeprecationWarning:django_cloudflare_access",
+    # Django 6.1 deprecates EMAIL_BACKEND in favour of MAILERS; the test settings
+    # (and pytest-django) still use EMAIL_BACKEND so they run on Django 4.2 too.
+    "ignore:.*MAILERS.*",
+]
 
 [tool.ruff]
 line-length = 100
@@ -85,10 +91,11 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP", "S", "C4", "SIM", "RUF", "PT", "DJ", "LOG", "G"]
-ignore = ["S101"]
+# S105: "token" in names (MISSING_TOKEN, token_type) is not a hardcoded password.
+ignore = ["S101", "S105"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S105", "S106", "S108"]
+"tests/**" = ["S106", "S108", "S603"]
 
 [tool.mypy]
 python_version = "3.10"
