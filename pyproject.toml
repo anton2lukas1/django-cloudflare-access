@@ -1,0 +1,96 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "django-cloudflare-access"
+version = "0.1.0"
+description = "Verify Cloudflare Access JWTs on your Django origin: gate admin paths, optional login, DRF auth and login notifications."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Lukas Schulze" }]
+keywords = ["django", "cloudflare", "cloudflare-access", "zero-trust", "jwt", "admin", "security"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Web Environment",
+    "Framework :: Django",
+    "Framework :: Django :: 4.2",
+    "Framework :: Django :: 5.2",
+    "Framework :: Django :: 6.0",
+    "Framework :: Django :: 6.1",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Internet :: WWW/HTTP",
+    "Topic :: Security",
+    "Typing :: Typed",
+]
+dependencies = [
+    "Django>=4.2",
+    "PyJWT[crypto]>=2.8",
+]
+
+[project.optional-dependencies]
+drf = ["djangorestframework>=3.14"]
+
+[project.urls]
+Homepage = "https://github.com/anton2lukas1/django-cloudflare-access"
+Changelog = "https://github.com/anton2lukas1/django-cloudflare-access/blob/main/CHANGELOG.md"
+Issues = "https://github.com/anton2lukas1/django-cloudflare-access/issues"
+
+[dependency-groups]
+test = [
+    "pytest>=8",
+    "pytest-django>=4.9",
+    "djangorestframework>=3.14",
+]
+lint = [
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "django-stubs>=5.1; python_version >= '3.11'",
+    "djangorestframework-stubs>=3.15; python_version >= '3.11'",
+]
+dev = [
+    { include-group = "test" },
+    { include-group = "lint" },
+]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/django_cloudflare_access"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "CHANGELOG.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "tests.settings"
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "S", "C4", "SIM", "RUF", "PT", "DJ", "LOG", "G"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S108"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+files = ["src"]
