@@ -589,7 +589,10 @@ One-time setup:
    and a deployment rule that allows only tags matching `v*`, then set the
    repository variable `PYPI_PUBLISHING` to `true`. Until the variable is set, the
    release workflow only builds and checks. The reviewer matters: without it,
-   anyone who can push a tag can publish.
+   anyone who can push a tag can publish. GitHub's free plans offer required
+   reviewers and deployment rules only on public repositories, so make the
+   repository public first (or use a paid plan); until then, leave
+   `PYPI_PUBLISHING` unset.
 
 Each release:
 
