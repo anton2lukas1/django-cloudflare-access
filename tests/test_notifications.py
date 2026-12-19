@@ -9,7 +9,7 @@ from django.core import mail
 from django.core.mail.backends.base import BaseEmailBackend
 from django.test import Client, override_settings
 
-from django_cloudflare_access import seats
+from django_cloudflare_access import identity, seats
 
 from .conftest import TokenFactory
 
@@ -20,7 +20,36 @@ BASE = {
 }
 SEATS = {**BASE, "ACCOUNT_ID": "acc123", "API_TOKEN": "cf-api-token-value"}
 
-pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("jwks", "inline_notifications")]
+pytestmark = [
+    pytest.mark.django_db,
+    pytest.mark.usefixtures("jwks", "inline_notifications", "cloudflare_identity"),
+]
+
+SUB = "7335d417-61da-459d-899c-0a01c76a2f94"
+LOGIN = 1_766_000_000
+
+
+class FakeIdentity:
+    """Stands in for https://<team>.cloudflareaccess.com/cdn-cgi/access/get-identity."""
+
+    def __init__(self) -> None:
+        self.login = LOGIN
+        self.user = SUB
+        self.error: Exception | None = None
+        self.calls: list[tuple[str, str]] = []
+
+    def __call__(self, url: str, token: str, timeout: float) -> Any:
+        self.calls.append((url, token))
+        if self.error is not None:
+            raise self.error
+        return {"email": "Admin@Example.com", "user_uuid": self.user, "iat": self.login}
+
+
+@pytest.fixture
+def cloudflare_identity(monkeypatch: pytest.MonkeyPatch) -> FakeIdentity:
+    fake = FakeIdentity()
+    monkeypatch.setattr(identity, "_get", fake)
+    return fake
 
 
 class FailingBackend(BaseEmailBackend):
@@ -49,33 +78,73 @@ def test_first_request_of_a_session_sends_one_mail(
     assert "Country:      CH" in message.body
     assert "IP:           203.0.113.7" in message.body
     assert "Path:         /secret-admin/login/" in message.body
-    assert "UTC" in message.body
+    assert "Logged in:    2025-12-17 19:33:20 UTC" in message.body
     assert "Seats" not in message.body
 
 
 @override_settings(CLOUDFLARE_ACCESS=BASE)
-def test_new_token_of_same_user_is_a_new_session(client: Client, make_token: TokenFactory) -> None:
+def test_reissued_and_other_application_tokens_of_one_login_send_one_mail(
+    client: Client, make_token: TokenFactory, cloudflare_identity: FakeIdentity
+) -> None:
+    now = int(time.time())
+    first, second = make_token(iat=now - 10), make_token(iat=now)
+    hit(client, first)
+    hit(client, second)
+    hit(client, second)
+    assert len(mail.outbox) == 1
+    assert cloudflare_identity.calls == [
+        ("https://testteam.cloudflareaccess.com/cdn-cgi/access/get-identity", first),
+        ("https://testteam.cloudflareaccess.com/cdn-cgi/access/get-identity", second),
+    ]
+
+
+@override_settings(CLOUDFLARE_ACCESS=BASE)
+def test_a_new_login_sends_a_new_mail(
+    client: Client, make_token: TokenFactory, cloudflare_identity: FakeIdentity
+) -> None:
     now = int(time.time())
     hit(client, make_token(iat=now - 10))
+    cloudflare_identity.login = LOGIN + 86400
     hit(client, make_token(iat=now))
     assert len(mail.outbox) == 2
 
 
-@override_settings(CLOUDFLARE_ACCESS={**BASE, "NOTIFY_DEDUPE": "identity_nonce"})
-def test_identity_nonce_dedupe(client: Client, make_token: TokenFactory) -> None:
+@override_settings(CLOUDFLARE_ACCESS=BASE)
+def test_without_login_time_each_token_counts_as_a_login(
+    client: Client,
+    make_token: TokenFactory,
+    cloudflare_identity: FakeIdentity,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    cloudflare_identity.error = TimeoutError("timed out")
     now = int(time.time())
-    hit(client, make_token(iat=now - 10, identity_nonce="n1"))
-    hit(client, make_token(iat=now, identity_nonce="n1"))
-    hit(client, make_token(iat=now, identity_nonce="n2"))
+    token = make_token(iat=now - 10)
+    assert hit(client, token) == 200
+    hit(client, make_token(iat=now))
     assert len(mail.outbox) == 2
+    assert "(login time unavailable)" in mail.outbox[0].body
+    assert "login time unavailable (TimeoutError)" in caplog.text
+    assert token not in caplog.text
 
 
-@override_settings(CLOUDFLARE_ACCESS={**BASE, "NOTIFY_DEDUPE": "identity_nonce"})
-def test_identity_nonce_falls_back_to_iat(client: Client, make_token: TokenFactory) -> None:
-    now = int(time.time())
-    hit(client, make_token(iat=now - 10, drop=("identity_nonce",)))
-    hit(client, make_token(iat=now, drop=("identity_nonce",)))
-    assert len(mail.outbox) == 2
+@override_settings(CLOUDFLARE_ACCESS=BASE)
+def test_identity_of_another_user_is_not_trusted(
+    client: Client, make_token: TokenFactory, cloudflare_identity: FakeIdentity
+) -> None:
+    cloudflare_identity.user = "someone-else"
+    hit(client, make_token())
+    assert "(login time unavailable)" in mail.outbox[0].body
+
+
+@override_settings(CLOUDFLARE_ACCESS=BASE)
+def test_cache_holds_no_token_email_or_user_id(client: Client, make_token: TokenFactory) -> None:
+    from django.core.cache import cache
+
+    token = make_token()
+    hit(client, token)
+    stored = repr(cache._cache)  # type: ignore[attr-defined]
+    for secret in (token, SUB, "Admin@Example.com", "admin@example.com", str(LOGIN)):
+        assert secret not in stored
 
 
 @override_settings(CLOUDFLARE_ACCESS=BASE)
@@ -94,9 +163,15 @@ def test_service_tokens_are_not_notified(client: Client, service_token: str) -> 
 
 
 @override_settings(CLOUDFLARE_ACCESS={**BASE, "NOTIFY_SERVICE_TOKENS": True})
-def test_service_tokens_can_be_notified(client: Client, service_token: str) -> None:
+def test_service_tokens_can_be_notified(
+    client: Client, service_token: str, cloudflare_identity: FakeIdentity
+) -> None:
     hit(client, service_token)
-    assert "Service token: client-id.access" in mail.outbox[0].body
+    body = mail.outbox[0].body
+    assert "Service token: client-id.access" in body
+    assert "Token issued:" in body
+    assert "login time unavailable" not in body
+    assert cloudflare_identity.calls == []
 
 
 @override_settings(
@@ -271,3 +346,15 @@ def test_seat_api_unsuccessful_answer(
     monkeypatch.setattr(seats, "_get", lambda *a: {"success": False, "errors": [{"code": 10000}]})
     hit(client, make_token())
     assert "seats unavailable" in mail.outbox[0].body
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [[], {"user_uuid": SUB}, {"user_uuid": SUB, "iat": "1766000000"}, {"iat": True}],
+)
+def test_unusable_identity_answers_raise(answer: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from django_cloudflare_access.conf import get_config
+
+    monkeypatch.setattr(identity, "_get", lambda *args: answer)
+    with override_settings(CLOUDFLARE_ACCESS=BASE), pytest.raises(identity.IdentityError):
+        identity.fetch_login_time(get_config(), "token", SUB)

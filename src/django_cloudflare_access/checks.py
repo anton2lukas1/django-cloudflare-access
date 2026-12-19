@@ -16,7 +16,7 @@ from django.core.checks import CheckMessage, Error, Info, Warning, register
 from django.core.exceptions import ImproperlyConfigured
 from django.utils.module_loading import import_string
 
-from .conf import DEFAULTS, NOTIFY_DEDUPE_CHOICES, SETTINGS_NAME, normalize_team_domain
+from .conf import DEFAULTS, SETTINGS_NAME, normalize_team_domain
 
 TAG = "cloudflare_access"
 _HOST_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
@@ -247,13 +247,6 @@ def _check_notifications(raw: Mapping[str, Any]) -> list[CheckMessage]:
     if emails and not (isinstance(emails, str) or _is_str_list(emails)):
         messages.append(
             Error(f"{_key('NOTIFY_EMAILS')} must be a list of email addresses.", id=_id(9))
-        )
-    if raw["NOTIFY_DEDUPE"] not in NOTIFY_DEDUPE_CHOICES:
-        messages.append(
-            Error(
-                f"{_key('NOTIFY_DEDUPE')} must be one of {', '.join(NOTIFY_DEDUPE_CHOICES)}.",
-                id=_id(9),
-            )
         )
     cache_alias = raw["NOTIFY_CACHE"]
     caches_setting = getattr(settings, "CACHES", {}) or {}

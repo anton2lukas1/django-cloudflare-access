@@ -19,7 +19,7 @@ Lukas, 2026-12-19: "erzeuge ein git repo auf anton2lukas1. eigenes projekt unter
 - [D06](docs/decisions/D06-paths.md) Default protected path is reverse('admin:index') per request; prefix match on path_info; unresolvable admin raises, never fails open.
 - [D07](docs/decisions/D07-forbidden.md) The default 403 is a bare 'Forbidden'; reasons go to the log and to FORBIDDEN_VIEW/FORBIDDEN_TEMPLATE.
 - [D08](docs/decisions/D08-login-session.md) A login-mode session is bound to the Access identity; password sessions are left alone.
-- [D09](docs/decisions/D09-dedupe.md) Notification dedupe defaults to (sub, iat); identity_nonce is an opt-in setting.
+- [D09](docs/decisions/D09-dedupe.md) ~~Notification dedupe defaults to (sub, iat); identity_nonce is an opt-in setting.~~ Superseded by D17.
 - [D10](docs/decisions/D10-notify-thread.md) Notifications run in a daemon thread and send through `MAILERS`; failures are logged, never raised.
 - [D11](docs/decisions/D11-seats.md) Seat count: list users API, 50 per page, count access_seat or gateway_seat; warn from 0.8 of the limit.
 - [D12](docs/decisions/D12-drf.md) DRF class: no token returns None, invalid token or no matching user raises AuthenticationFailed.
@@ -27,3 +27,4 @@ Lukas, 2026-12-19: "erzeuge ein git repo auf anton2lukas1. eigenes projekt unter
 - [D14](docs/decisions/D14-tooling.md) hatchling + uv with dependency groups and a committed uv.lock; CI runs Python 3.12–3.14 on Django 6.1 plus a min-PyJWT row.
 - [D15](docs/decisions/D15-django-61-only.md) Support only Django 6.1+ (and so Python 3.12+); Lukas's call.
 - [D16](docs/decisions/D16-seat-warnings-only.md) Login mails and seat checks are two opt-ins sharing one mail; `NOTIFY_LOGINS: False` mails only from the seat warning threshold.
+- [D17](docs/decisions/D17-login-time.md) One mail per login: the login time comes from Cloudflare's `get-identity`; cache keys are HMACs; `NOTIFY_DEDUPE` removed.
