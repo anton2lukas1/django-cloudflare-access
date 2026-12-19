@@ -66,8 +66,8 @@ Cloudflare per request. The only runtime dependencies are Django and
 
 ## Requirements
 
-- Python 3.10 or newer
-- Django 4.2, 5.x or 6.x
+- Python 3.12 or newer
+- Django 6.1 or newer
 - PyJWT 2.8 or newer, with its `crypto` extra (installed automatically)
 - A Cloudflare account with your site's DNS proxied through Cloudflare (orange
   cloud), or a Cloudflare Tunnel
@@ -193,11 +193,11 @@ Everything lives in one dict, `CLOUDFLARE_ACCESS`. Only `TEAM_DOMAIN` and
 | `NOTIFY_SUBJECT_PREFIX` | `None` | Subject prefix; defaults to `EMAIL_SUBJECT_PREFIX`. |
 | `NOTIFY_DEDUPE` | `"sub_iat"` | What counts as a new session: `"sub_iat"` (user plus token issue time) or `"identity_nonce"` (see [Login notifications](#login-notifications)). |
 | `NOTIFY_CACHE` | `"default"` | Cache alias used to remember sessions already notified. |
-| `NOTIFY_TIMEOUT` | `10` | Timeout in seconds for the seat API call and, before Django 6.1, the SMTP connection. |
-| `NOTIFY_MAILER` | `"default"` | Django 6.1+: the `MAILERS` alias used to send the notification. |
+| `NOTIFY_MAILER` | `"default"` | The `MAILERS` alias used to send the notification. |
 | `NOTIFY_SERVICE_TOKENS` | `False` | Also notify for sessions of service tokens. |
 | `ACCOUNT_ID` | `None` | Cloudflare account ID, for seat info in notifications. |
 | `API_TOKEN` | `None` | Cloudflare API token with the **Access: Users Read** permission, for seat info. Load it from the environment; never commit it. |
+| `SEAT_API_TIMEOUT` | `10` | Timeout in seconds for the seat API call. |
 | `SEAT_LIMIT` | `50` | Seats in your plan (50 on Free). |
 | `SEAT_WARNING_THRESHOLD` | `0.8` | Fraction of `SEAT_LIMIT` from which the notification warns (0.8 of 50: from 40 seats). |
 
@@ -336,8 +336,9 @@ CLOUDFLARE_ACCESS = {
 }
 ```
 
-The mail goes through Django's mail framework, so configure `EMAIL_*` (or, on
-Django 6.1+, `MAILERS`) as for any other mail. It contains the user's email, the
+The mail goes through Django's mail framework with the mailer named by
+`NOTIFY_MAILER` (`MAILERS["default"]` unless you change it). Its timeout is the
+mailer's own, so set one in its `OPTIONS` (for SMTP, `"timeout": 10`). It contains the user's email, the
 time, the time the token was issued, the country claim, the client IP
 (`CF-Connecting-IP`, falling back to `REMOTE_ADDR`), the host and the path.
 
@@ -368,6 +369,18 @@ falls back to `sub_iat` when it is missing). Cloudflare documents the claim only
 the same for all application tokens issued from one login, this option mails once
 per actual login rather than once per application token. Because that behaviour is
 not documented, it is opt-in.
+
+### Several Access applications
+
+Each Access application issues its own token, with its own issue time. If one
+Django site sits behind two applications (two hosts, or two paths with separate
+applications), one login that visits both sends two mails, one per application.
+A Django site behind several applications needs a shared cache for this to stay
+at one mail per application; separate Django sites each send their own.
+
+This affects only the mails, never the seat count: seats are counted by
+Cloudflare per person across the whole account, and the seat info below reads that
+count from Cloudflare's API instead of counting logins.
 
 ### Caveat: a new token is not always a new PIN
 
@@ -405,7 +418,8 @@ account. The account ID is shown on the account's overview page in the dashboard
 
 Before each notification the package calls
 `GET /accounts/{account_id}/access/users` (all pages) and counts users with
-`access_seat` or `gateway_seat` set. The mail then says, for example,
+`access_seat` or `gateway_seat` set. That is Cloudflare's own account-wide count,
+so it is correct however many applications or sites you protect. The mail then says, for example,
 `Seats: 12 of 50 used`. From the warning threshold on, the subject gets
 `(seats 41/50)` and the body says how many are left; at the limit it says that new
 users cannot log in. If the API call fails, the mail says `seats unavailable` and
@@ -425,7 +439,7 @@ the configuration:
 | `cloudflare_access.E006` | A numeric setting is out of range. |
 | `cloudflare_access.E007` | `FORBIDDEN_VIEW` or `USER_LOOKUP` cannot be imported. |
 | `cloudflare_access.E008` | `SERVICE_TOKEN_USERS` is not a dict of strings. |
-| `cloudflare_access.E009` | A notification setting is malformed, or `NOTIFY_CACHE` is not in `CACHES`. |
+| `cloudflare_access.E009` | A notification setting is malformed, `NOTIFY_CACHE` is not in `CACHES`, or `NOTIFY_MAILER` is not in `MAILERS`. |
 | `cloudflare_access.E010` | Only one of `ACCOUNT_ID` and `API_TOKEN` is set. |
 | `cloudflare_access.E011` | The login middleware is not after the gate and `AuthenticationMiddleware`. |
 | `cloudflare_access.E012` | The login middleware is used without the backend in `AUTHENTICATION_BACKENDS`. |

@@ -77,7 +77,7 @@ def fetch_seat_usage(config: Config) -> SeatUsage:
                 f"{API_BASE}/accounts/{config.account_id}/access/users"
                 f"?page={page}&per_page={PER_PAGE}"
             )
-            data = _get(url, config.api_token, config.notify_timeout)
+            data = _get(url, config.api_token, config.seat_api_timeout)
             if not isinstance(data, dict) or not data.get("success"):
                 raise SeatInfoError("Cloudflare API answered without success")
             result = data.get("result") or []

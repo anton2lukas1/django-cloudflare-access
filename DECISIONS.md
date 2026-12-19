@@ -20,8 +20,9 @@ Lukas, 2026-12-19: "erzeuge ein git repo auf anton2lukas1. eigenes projekt unter
 - [D07](docs/decisions/D07-forbidden.md) The default 403 is a bare 'Forbidden'; reasons go to the log and to FORBIDDEN_VIEW/FORBIDDEN_TEMPLATE.
 - [D08](docs/decisions/D08-login-session.md) A login-mode session is bound to the Access identity; password sessions are left alone.
 - [D09](docs/decisions/D09-dedupe.md) Notification dedupe defaults to (sub, iat); identity_nonce is an opt-in setting.
-- [D10](docs/decisions/D10-notify-thread.md) Notifications run in a daemon thread with timeouts; failures are logged, never raised.
+- [D10](docs/decisions/D10-notify-thread.md) Notifications run in a daemon thread and send through `MAILERS`; failures are logged, never raised.
 - [D11](docs/decisions/D11-seats.md) Seat count: list users API, 50 per page, count access_seat or gateway_seat; warn from 0.8 of the limit.
 - [D12](docs/decisions/D12-drf.md) DRF class: no token returns None, invalid token or no matching user raises AuthenticationFailed.
 - [D13](docs/decisions/D13-release.md) Release workflow publishes on v* tags with Trusted Publishing, inert until the repo variable PYPI_PUBLISHING is true.
-- [D14](docs/decisions/D14-tooling.md) hatchling + uv with dependency groups and a committed uv.lock; CI matrix installs a pinned Django per row.
+- [D14](docs/decisions/D14-tooling.md) hatchling + uv with dependency groups and a committed uv.lock; CI runs Python 3.12–3.14 on Django 6.1 plus a min-PyJWT row.
+- [D15](docs/decisions/D15-django-61-only.md) Support only Django 6.1+ (and so Python 3.12+); Lukas's call.

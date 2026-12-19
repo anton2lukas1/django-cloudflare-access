@@ -49,7 +49,7 @@ def _service_token_user(identity: AccessIdentity, config: Config) -> Any:
         return None
     user_model = get_user_model()
     try:
-        return user_model._default_manager.get_by_natural_key(username)
+        return user_model._default_manager.get(**{str(user_model.USERNAME_FIELD): username})
     except user_model.DoesNotExist:
         logger.warning(
             "Cloudflare Access: SERVICE_TOKEN_USERS maps a service token to a user that "

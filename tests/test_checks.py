@@ -118,6 +118,18 @@ def test_notification_settings() -> None:
     assert ids(**access(NOTIFY_DEDUPE="email")) == ["cloudflare_access.E009"]
     assert ids(**access(NOTIFY_EMAILS=["a@b.c"], NOTIFY_CACHE="nope")) == ["cloudflare_access.E009"]
     assert ids(**access(NOTIFY_EMAILS=["a@b.c"])) == ["cloudflare_access.I001"]
+    assert ids(**access(NOTIFY_EMAILS=["a@b.c"], NOTIFY_MAILER="alerts")) == [
+        "cloudflare_access.E009",
+        "cloudflare_access.I001",
+    ]
+
+
+def test_notify_mailer_without_mailers_setting() -> None:
+    from django.conf import settings
+
+    with override_settings(**access(NOTIFY_EMAILS=["a@b.c"], NOTIFY_MAILER="alerts")):
+        del settings.MAILERS
+        assert "cloudflare_access.E009" in [m.id for m in check_settings()]
 
 
 def test_seat_settings() -> None:
