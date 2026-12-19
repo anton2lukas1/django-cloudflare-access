@@ -203,6 +203,67 @@ def test_seat_api_failure_says_unavailable(
     assert "cf-api-token-value" not in caplog.text
 
 
+SEATS_ONLY = {**SEATS, "NOTIFY_LOGINS": False, "SEAT_LIMIT": 4, "SEAT_WARNING_THRESHOLD": 0.75}
+
+
+@override_settings(CLOUDFLARE_ACCESS=SEATS_ONLY)
+def test_seats_only_is_quiet_below_the_threshold(
+    client: Client, make_token: TokenFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api = fake_api([[{"access_seat": True}] * 2])
+    monkeypatch.setattr(seats, "_get", api)
+    assert hit(client, make_token()) == 200
+    assert len(api.calls) == 1
+    assert mail.outbox == []
+
+
+@override_settings(CLOUDFLARE_ACCESS=SEATS_ONLY)
+def test_seats_only_sends_the_login_mail_from_the_threshold(
+    client: Client, make_token: TokenFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(seats, "_get", fake_api([[{"access_seat": True}] * 3]))
+    token = make_token()
+    hit(client, token)
+    hit(client, token)
+    assert len(mail.outbox) == 1
+    message = mail.outbox[0]
+    assert message.subject == (
+        "[test] Cloudflare Access login: Admin@Example.com on testserver (seats 3/4)"
+    )
+    assert "Email:        Admin@Example.com" in message.body
+    assert "3 of 4 used - WARNING: 1 left" in message.body
+
+
+@override_settings(CLOUDFLARE_ACCESS=SEATS_ONLY)
+def test_seats_only_logs_an_unavailable_count_without_mail(
+    client: Client,
+    make_token: TokenFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def broken(url: str, token: str, timeout: float) -> Any:
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(seats, "_get", broken)
+    assert hit(client, make_token()) == 200
+    assert mail.outbox == []
+    assert "seat count unavailable" in caplog.text
+
+
+@override_settings(CLOUDFLARE_ACCESS={**BASE, "NOTIFY_LOGINS": False})
+def test_logins_off_without_seats_does_nothing(
+    client: Client, make_token: TokenFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from django_cloudflare_access import notifications
+
+    def fail(*args: Any) -> None:
+        raise AssertionError("nothing should be scheduled")
+
+    monkeypatch.setattr(notifications, "run_in_background", fail)
+    assert hit(client, make_token()) == 200
+    assert mail.outbox == []
+
+
 @override_settings(CLOUDFLARE_ACCESS=SEATS)
 def test_seat_api_unsuccessful_answer(
     client: Client, make_token: TokenFactory, monkeypatch: pytest.MonkeyPatch

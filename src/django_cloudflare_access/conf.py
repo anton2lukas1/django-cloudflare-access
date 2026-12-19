@@ -38,6 +38,7 @@ DEFAULTS: dict[str, Any] = {
     "USER_LOOKUP": None,
     "SERVICE_TOKEN_USERS": {},
     "NOTIFY_EMAILS": [],
+    "NOTIFY_LOGINS": True,
     "NOTIFY_FROM_EMAIL": None,
     "NOTIFY_SUBJECT_PREFIX": None,
     "NOTIFY_DEDUPE": "sub_iat",
@@ -86,6 +87,8 @@ class Config:
     user_lookup: str | Callable[..., Any] | None
     service_token_users: Mapping[str, str]
     notify_emails: tuple[str, ...]
+    notify_logins: bool
+    """Mail every new session; ``False`` mails only seat warnings."""
     notify_from_email: str | None
     notify_subject_prefix: str | None
     notify_dedupe: str
@@ -149,6 +152,7 @@ def get_config() -> Config:
         user_lookup=raw["USER_LOOKUP"],
         service_token_users=dict(raw["SERVICE_TOKEN_USERS"] or {}),
         notify_emails=_str_tuple(raw["NOTIFY_EMAILS"], "NOTIFY_EMAILS"),
+        notify_logins=bool(raw["NOTIFY_LOGINS"]),
         notify_from_email=raw["NOTIFY_FROM_EMAIL"],
         notify_subject_prefix=raw["NOTIFY_SUBJECT_PREFIX"],
         notify_dedupe=str(raw["NOTIFY_DEDUPE"]),

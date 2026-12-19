@@ -1,10 +1,15 @@
 """Optional mail when a new Cloudflare Access session is first seen.
 
+Two opt-ins share one mail. ``NOTIFY_EMAILS`` mails every new session;
+``ACCOUNT_ID`` plus ``API_TOKEN`` add the seat count to it. With
+``NOTIFY_LOGINS = False`` the same mail goes out only when the seat count has
+reached the warning threshold.
+
 The gate calls :func:`notify_new_session` for every verified request. A cheap
 cache check decides whether this token belongs to a session seen before; only
-a new session schedules a mail. The mail (and the optional seat count) runs in
-a background thread with short timeouts, so it never delays or fails the
-request; a failure is logged and dropped.
+a new session schedules work. The seat count and the mail run in a background
+thread with short timeouts, so they never delay or fail the request; a failure
+is logged and dropped.
 """
 
 from __future__ import annotations
@@ -88,6 +93,8 @@ def notify_new_session(request: HttpRequest, identity: AccessIdentity, config: C
     """
     if not config.notify_emails:
         return
+    if not config.notify_logins and not config.seats_enabled:
+        return
     if identity.is_service_token and not config.notify_service_tokens:
         return
     try:
@@ -162,7 +169,11 @@ def build_message(
 
 
 def send_notification(details: LoginDetails, config: Config) -> None:
-    """Fetch the seat count if configured, then send the mail. Never raises."""
+    """Fetch the seat count if configured, then send the mail. Never raises.
+
+    With ``NOTIFY_LOGINS`` off, the mail is sent only when the seat count is at
+    or above the warning threshold; an unavailable seat count is only logged.
+    """
     seats: SeatUsage | None = None
     seats_error = False
     if config.seats_enabled:
@@ -174,6 +185,8 @@ def send_notification(details: LoginDetails, config: Config) -> None:
         except Exception:
             seats_error = True
             logger.exception("Cloudflare Access: seat count unavailable.")
+    if not config.notify_logins and (seats is None or not seats.warning):
+        return
     try:
         # The mailer's own MAILERS settings (e.g. OPTIONS["timeout"]) apply.
         build_message(details, config, seats, seats_error).send(using=config.notify_mailer)

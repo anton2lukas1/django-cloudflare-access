@@ -137,6 +137,22 @@ def test_seat_settings() -> None:
     assert ids(**access(ACCOUNT_ID="acc", API_TOKEN="t")) == ["cloudflare_access.W006"]
 
 
+def test_notify_logins_setting() -> None:
+    mail_only = {"NOTIFY_EMAILS": ["a@b.c"], "NOTIFY_CACHE": "shared"}
+    caches = {
+        "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+        "shared": {"BACKEND": "django.core.cache.backends.dummy.DummyCache"},
+    }
+    assert ids(**access(**mail_only, NOTIFY_LOGINS="no"), CACHES=caches) == [
+        "cloudflare_access.E009"
+    ]
+    assert ids(**access(**mail_only, NOTIFY_LOGINS=False), CACHES=caches) == [
+        "cloudflare_access.W008"
+    ]
+    seats_only = {**mail_only, "NOTIFY_LOGINS": False, "ACCOUNT_ID": "acc", "API_TOKEN": "t"}
+    assert ids(**access(**seats_only), CACHES=caches) == []
+
+
 def test_unknown_keys_warn() -> None:
     assert ids(**access(AUDIENCES="x")) == ["cloudflare_access.W001"]
 
