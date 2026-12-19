@@ -305,9 +305,21 @@ def _check_notifications(raw: Mapping[str, Any]) -> list[CheckMessage]:
     elif account and not emails:
         messages.append(
             Warning(
-                "ACCOUNT_ID and API_TOKEN are set but NOTIFY_EMAILS is empty; seat info "
-                "is only used in notification mails.",
+                "ACCOUNT_ID and API_TOKEN are set but NOTIFY_EMAILS is empty; the seat "
+                "count is only reported by mail.",
                 id=_id(6, "W"),
+            )
+        )
+    logins = raw["NOTIFY_LOGINS"]
+    if not isinstance(logins, bool):
+        messages.append(Error(f"{_key('NOTIFY_LOGINS')} must be True or False.", id=_id(9)))
+    elif emails and not logins and not (account and token):
+        messages.append(
+            Warning(
+                f"{_key('NOTIFY_LOGINS')} is False and no seat count is configured, so "
+                "NOTIFY_EMAILS never receives a mail.",
+                hint="Set ACCOUNT_ID and API_TOKEN for seat warnings, or turn NOTIFY_LOGINS on.",
+                id=_id(8, "W"),
             )
         )
     return messages

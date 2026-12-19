@@ -23,5 +23,7 @@ All notable changes to this project are documented here. The format follows
   extra.
 - Login notification mail on the first request of a new Access session, deduplicated
   via the cache, sent in the background; optional seat count from the Cloudflare API.
+  `NOTIFY_LOGINS: False` sends the same mail only when the seat count reaches the
+  warning threshold.
 - System checks for the `CLOUDFLARE_ACCESS` settings and the middleware order;
   `ENABLED` switch for local development.

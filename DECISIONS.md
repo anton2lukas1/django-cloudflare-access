@@ -26,3 +26,4 @@ Lukas, 2026-12-19: "erzeuge ein git repo auf anton2lukas1. eigenes projekt unter
 - [D13](docs/decisions/D13-release.md) Release workflow publishes on v* tags with Trusted Publishing, inert until the repo variable PYPI_PUBLISHING is true.
 - [D14](docs/decisions/D14-tooling.md) hatchling + uv with dependency groups and a committed uv.lock; CI runs Python 3.12–3.14 on Django 6.1 plus a min-PyJWT row.
 - [D15](docs/decisions/D15-django-61-only.md) Support only Django 6.1+ (and so Python 3.12+); Lukas's call.
+- [D16](docs/decisions/D16-seat-warnings-only.md) Login mails and seat checks are two opt-ins sharing one mail; `NOTIFY_LOGINS: False` mails only from the seat warning threshold.

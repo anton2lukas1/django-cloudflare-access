@@ -21,7 +21,8 @@ when the token is missing or invalid.
   and never changes permissions.
 - **Django REST framework** (optional, `[drf]` extra): an authentication class.
 - **Login notifications** (optional): a mail when a new Access session first
-  reaches your site, optionally with how many Zero Trust seats are in use.
+  reaches your site, optionally with how many Zero Trust seats are in use, or only
+  when the seats run low.
 
 Tokens are verified locally (RS256 signature against your team's public keys,
 audience, issuer, expiry), with the keys cached in memory: there is no call to
@@ -189,13 +190,14 @@ Everything lives in one dict, `CLOUDFLARE_ACCESS`. Only `TEAM_DOMAIN` and
 | `USER_LOOKUP` | `None` | Login mode and DRF: callable or dotted path `(identity, request) -> user or None`. Default: the one user whose email matches, ignoring case. |
 | `SERVICE_TOKEN_USERS` | `{}` | Login mode and DRF: maps a service token's Client ID (`common_name`) to the username of the user it logs in as. Service tokens not listed here are never logged in. |
 | `NOTIFY_EMAILS` | `[]` | Recipients of the login notification. Empty disables notifications. |
+| `NOTIFY_LOGINS` | `True` | Mail every new session. `False` mails only seat warnings (needs `ACCOUNT_ID` and `API_TOKEN`). |
 | `NOTIFY_FROM_EMAIL` | `None` | Sender; defaults to `DEFAULT_FROM_EMAIL`. |
 | `NOTIFY_SUBJECT_PREFIX` | `None` | Subject prefix; defaults to `EMAIL_SUBJECT_PREFIX`. |
 | `NOTIFY_DEDUPE` | `"sub_iat"` | What counts as a new session: `"sub_iat"` (user plus token issue time) or `"identity_nonce"` (see [Login notifications](#login-notifications)). |
 | `NOTIFY_CACHE` | `"default"` | Cache alias used to remember sessions already notified. |
 | `NOTIFY_MAILER` | `"default"` | The `MAILERS` alias used to send the notification. |
 | `NOTIFY_SERVICE_TOKENS` | `False` | Also notify for sessions of service tokens. |
-| `ACCOUNT_ID` | `None` | Cloudflare account ID, for seat info in notifications. |
+| `ACCOUNT_ID` | `None` | Cloudflare account ID, for the seat count. Without it and `API_TOKEN`, no seat count is fetched. |
 | `API_TOKEN` | `None` | Cloudflare API token with the **Access: Users Read** permission, for seat info. Load it from the environment; never commit it. |
 | `SEAT_API_TIMEOUT` | `10` | Timeout in seconds for the seat API call. |
 | `SEAT_LIMIT` | `50` | Seats in your plan (50 on Free). |
@@ -327,7 +329,16 @@ The package core never imports DRF.
 
 ## Login notifications
 
-Get a mail whenever a new Access session first reaches the site:
+There are two opt-ins, and they share one mail:
+
+| You set | You get |
+| --- | --- |
+| `NOTIFY_EMAILS` | A mail for every new session. |
+| `NOTIFY_EMAILS`, `ACCOUNT_ID`, `API_TOKEN` | The same mail, with the seat count in it. |
+| `NOTIFY_EMAILS`, `ACCOUNT_ID`, `API_TOKEN`, `NOTIFY_LOGINS: False` | That mail only when the seat count has reached the warning threshold. |
+
+Without `ACCOUNT_ID` and `API_TOKEN` the package never calls the Cloudflare API.
+With login mails only:
 
 ```python
 CLOUDFLARE_ACCESS = {
@@ -416,14 +427,29 @@ Create the token under **My Profile > API Tokens > Create Token > Custom token**
 with the single permission **Account > Access: Users > Read**, restricted to your
 account. The account ID is shown on the account's overview page in the dashboard.
 
-Before each notification the package calls
+Seat warnings only, without a mail for every login:
+
+```python
+CLOUDFLARE_ACCESS = {
+    # ...
+    "NOTIFY_EMAILS": ["you@example.com"],
+    "NOTIFY_LOGINS": False,
+    "ACCOUNT_ID": "0123456789abcdef0123456789abcdef",
+    "API_TOKEN": os.environ["CLOUDFLARE_ACCESS_API_TOKEN"],
+}
+```
+
+For each new session the package calls
 `GET /accounts/{account_id}/access/users` (all pages) and counts users with
 `access_seat` or `gateway_seat` set. That is Cloudflare's own account-wide count,
 so it is correct however many applications or sites you protect. The mail then says, for example,
 `Seats: 12 of 50 used`. From the warning threshold on, the subject gets
 `(seats 41/50)` and the body says how many are left; at the limit it says that new
 users cannot log in. If the API call fails, the mail says `seats unavailable` and
-the failure is logged without the token.
+the failure is logged without the token. With `NOTIFY_LOGINS: False`, the seat
+count is still checked for every new session, and the login mail goes out only
+from the warning threshold on (`(seats 41/50)` in the subject); below it, or when
+the API call fails, nothing is sent and a failure is only logged.
 
 ## System checks
 
@@ -448,8 +474,9 @@ the configuration:
 | `cloudflare_access.W003` | `TEAM_DOMAIN` does not end in `.cloudflareaccess.com`. |
 | `cloudflare_access.W004` | An `AUDIENCE` value does not look like an AUD tag. |
 | `cloudflare_access.W005` | `PROTECTED_PATHS` is empty. |
-| `cloudflare_access.W006` | Seat info is configured but notifications are off. |
+| `cloudflare_access.W006` | The seat count is configured but `NOTIFY_EMAILS` is empty. |
 | `cloudflare_access.W007` | The gate middleware is not in `MIDDLEWARE`. |
+| `cloudflare_access.W008` | `NOTIFY_LOGINS` is `False` without a seat count, so no mail is ever sent. |
 | `cloudflare_access.I001` | Notifications use a per-process memory cache. |
 
 At request time, a configuration that cannot work (no team domain, no audience, an
