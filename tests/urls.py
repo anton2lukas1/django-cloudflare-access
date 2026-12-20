@@ -1,5 +1,5 @@
-from django.contrib import admin
-from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.contrib import admin, auth
+from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.urls import path
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
@@ -24,6 +24,14 @@ def public(request: HttpRequest) -> HttpResponse:
     return HttpResponse("public")
 
 
+def logout(request: HttpRequest) -> HttpResponse:
+    auth.logout(request)
+    target = request.GET.get("next")
+    response = HttpResponseRedirect(target) if target else HttpResponse("logged out")
+    response.set_cookie("bye", "1")
+    return response
+
+
 class ApiWhoami(APIView):
     authentication_classes = (CloudflareAccessAuthentication,)
     permission_classes = (IsAuthenticated,)
@@ -40,5 +48,7 @@ urlpatterns = [
     path("secret-admin-whoami/", whoami),
     path("internal/whoami/", whoami),
     path("public/", public),
+    path("logout/", logout),
+    path("internal/logout/", logout),
     path("api/whoami/", ApiWhoami.as_view()),
 ]
