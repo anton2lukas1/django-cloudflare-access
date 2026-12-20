@@ -13,6 +13,11 @@ talk to it directly. This package closes that gap. It checks the signed token
 (JWT) that Access attaches to every request it lets through, and answers 403
 when the token is missing or invalid.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/anton2lukas1/django-cloudflare-access/main/docs/images/access-login.png"
+       alt="The Cloudflare Access login page: sign in with a passkey, or have a login code sent by email" width="420">
+</p>
+
 - **Gate mode** (default): a middleware protects path prefixes (the admin site
   unless you configure otherwise). Valid token: the request continues to Django's
   normal login. No valid token: 403. Every other path is untouched.
