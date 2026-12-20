@@ -5,7 +5,7 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Unreleased changes collect under
 `## Next`; a release turns that heading into the version number.
 
-## Next
+## 1.2.0 (2026-12-20)
 
 ### Added
 

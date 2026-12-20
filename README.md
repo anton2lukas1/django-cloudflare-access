@@ -603,4 +603,4 @@ Each release:
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/anton2lukas1/django-cloudflare-access/blob/main/LICENSE).

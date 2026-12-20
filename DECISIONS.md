@@ -9,6 +9,8 @@ Lukas, 2026-12-19: "erzeuge ein git repo auf anton2lukas1. eigenes projekt unter
 
 - Approved: the initial scaffold commit and push to `main`; afterwards `claude/` branches with PRs, Auto-fix, and merging own PRs once CI is green.
 - Not approved, ask Lukas: making the repo public; tags, releases or publishing to PyPI; creating any account or token.
+- Lukas, 2026-12-20, on the PyPI setup: "Keep it private" and, on publishing without a reviewer, "this is fine".
+- Lukas, 2026-12-20: "trigger the first release with a version above 1.0. maybe 1.2.0?" (approves tag `v1.2.0` and its PyPI upload).
 
 ## Log
 - [D01](docs/decisions/D01-own-package.md) Build our own package instead of using allowedflare or django-cf.
@@ -32,3 +34,4 @@ Lukas, 2026-12-19: "erzeuge ein git repo auf anton2lukas1. eigenes projekt unter
 - [D19](docs/decisions/D19-drf-csrf.md) The DRF class enforces CSRF for people; service tokens skip it.
 - [D20](docs/decisions/D20-login-session-expiry.md) Login-mode sessions end when the Access token they came from expires.
 - [D21](docs/decisions/D21-hardening.md) Security-review hardening: no redirects, masked error reports, bounded background work, ASCII-only email folding, key-set grace, CI pins.
+- [D22](docs/decisions/D22-first-version.md) The first release is 1.2.0 (Lukas's call); the classifier stays Beta until it has run against a live Access app.
