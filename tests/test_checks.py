@@ -113,6 +113,11 @@ def test_service_token_users_shape() -> None:
     assert ids(**access(SERVICE_TOKEN_USERS={"id": 1})) == ["cloudflare_access.E008"]
 
 
+def test_logout_through_access_shape() -> None:
+    assert ids(**access(LOGOUT_THROUGH_ACCESS="yes")) == ["cloudflare_access.E013"]
+    assert ids(**access(LOGOUT_THROUGH_ACCESS=True)) == []
+
+
 def test_notification_settings() -> None:
     assert ids(**access(NOTIFY_EMAILS=[1])) == ["cloudflare_access.E009", "cloudflare_access.I001"]
     assert ids(**access(NOTIFY_EMAILS=["a@b.c"], NOTIFY_CACHE="nope")) == ["cloudflare_access.E009"]

@@ -5,6 +5,16 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Unreleased changes collect under
 `## Next`; a release turns that heading into the version number.
 
+## Next
+
+### Added
+
+- [D24](docs/decisions/D24-logout.md) Logging out of a login-mode session ends the
+  Access session too: the gate redirects the logout response to Cloudflare's
+  `/cdn-cgi/access/logout` on the same host (keeping a same-site redirect as
+  `returnTo`), so the next request no longer logs the user straight back in.
+  `LOGOUT_THROUGH_ACCESS: True` does the same for logins Django made itself.
+
 ## 1.2.0 (2026-12-20)
 
 ### Added

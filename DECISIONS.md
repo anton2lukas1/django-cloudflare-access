@@ -12,6 +12,7 @@ Lukas, 2026-12-19: "erzeuge ein git repo auf anton2lukas1. eigenes projekt unter
 - Lukas, 2026-12-20, on the PyPI setup: "Keep it private" and, on publishing without a reviewer, "this is fine".
 - Lukas, 2026-12-20: "trigger the first release with a version above 1.0. maybe 1.2.0?" (approves tag `v1.2.0` and its PyPI upload).
 - Lukas, 2026-12-20: "make the repo publicly accessible" and "then we can also properly setup the main branch restriction".
+- Lukas, 2026-12-20, on logout: "es wäre gut wenn der Logout im Auto-Mode das Token invalidiert … Wenn nur über cloudflare api dann als optionales Feature", then "Dann fest wenn Auto-Login aktiviert ist. Und optional bei normalen selbst-Login".
 
 ## Log
 - [D01](docs/decisions/D01-own-package.md) Build our own package instead of using allowedflare or django-cf.
@@ -37,3 +38,4 @@ Lukas, 2026-12-19: "erzeuge ein git repo auf anton2lukas1. eigenes projekt unter
 - [D21](docs/decisions/D21-hardening.md) Security-review hardening: no redirects, masked error reports, bounded background work, ASCII-only email folding, key-set grace, CI pins.
 - [D22](docs/decisions/D22-first-version.md) The first release is 1.2.0 (Lukas's call); the classifier stays Beta until it has run against a live Access app.
 - [D23](docs/decisions/D23-public-repo.md) The repository is public; publishing waits for Lukas as required reviewer; `main` takes changes only through pull requests with green CI.
+- [D24](docs/decisions/D24-logout.md) A Django logout of a login-mode session always ends the Access session (redirect to `/cdn-cgi/access/logout`); `LOGOUT_THROUGH_ACCESS` extends it to Django's own logins.

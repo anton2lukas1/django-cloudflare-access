@@ -37,6 +37,7 @@ DEFAULTS: dict[str, Any] = {
     "FORBIDDEN_VIEW": None,
     "USER_LOOKUP": None,
     "SERVICE_TOKEN_USERS": {},
+    "LOGOUT_THROUGH_ACCESS": False,
     "NOTIFY_EMAILS": [],
     "NOTIFY_LOGINS": True,
     "NOTIFY_FROM_EMAIL": None,
@@ -83,6 +84,10 @@ class Config:
     forbidden_view: str | Callable[..., Any] | None
     user_lookup: str | Callable[..., Any] | None
     service_token_users: Mapping[str, str]
+    logout_through_access: bool
+    """Also end the Access session when a login Django made itself is logged out.
+
+    Sessions made by login mode always end it."""
     notify_emails: tuple[str, ...]
     notify_logins: bool
     """Mail every new login; ``False`` mails only seat warnings."""
@@ -147,6 +152,7 @@ def get_config() -> Config:
         forbidden_view=raw["FORBIDDEN_VIEW"],
         user_lookup=raw["USER_LOOKUP"],
         service_token_users=dict(raw["SERVICE_TOKEN_USERS"] or {}),
+        logout_through_access=bool(raw["LOGOUT_THROUGH_ACCESS"]),
         notify_emails=_str_tuple(raw["NOTIFY_EMAILS"], "NOTIFY_EMAILS"),
         notify_logins=bool(raw["NOTIFY_LOGINS"]),
         notify_from_email=raw["NOTIFY_FROM_EMAIL"],

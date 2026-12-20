@@ -209,6 +209,7 @@ Everything lives in one dict, `CLOUDFLARE_ACCESS`. Only `TEAM_DOMAIN` and
 | `FORBIDDEN_TEMPLATE` | `None` | Template rendered for the 403 response, with `reason` in its context. Used when `FORBIDDEN_VIEW` is not set. |
 | `USER_LOOKUP` | `None` | Login mode and DRF: callable or dotted path `(identity, request) -> user or None`. Default: the one user whose email matches, ignoring ASCII case. |
 | `SERVICE_TOKEN_USERS` | `{}` | Login mode and DRF: maps a service token's Client ID (`common_name`) to the username of the user it logs in as. Service tokens not listed here are never logged in. |
+| `LOGOUT_THROUGH_ACCESS` | `False` | Also end the Access session when a login Django made itself (a password login) is logged out, on a path behind the gate. Sessions made by login mode always end it. See [Logging out](#logging-out). |
 | `NOTIFY_EMAILS` | `[]` | Recipients of the login notification. Empty disables notifications. |
 | `NOTIFY_LOGINS` | `True` | Mail every new login. `False` mails only seat warnings (needs `ACCOUNT_ID` and `API_TOKEN`). |
 | `NOTIFY_FROM_EMAIL` | `None` | Sender; defaults to `DEFAULT_FROM_EMAIL`. |
@@ -244,6 +245,10 @@ On unprotected paths the attribute is not set, so read it with
 
 The gate never logs anyone in. People still sign in to the admin with their Django
 password (and second factor, if you have one); Access is the layer in front of it.
+
+Logging out of Django leaves the Access session alone in gate mode, so the browser
+keeps passing the gate until the Access session ends. Set `LOGOUT_THROUGH_ACCESS`
+to `True` to end it with the Django logout: see [Logging out](#logging-out).
 
 ### Custom 403 response
 
@@ -333,6 +338,30 @@ def lookup(identity, request):
 ```
 
 Return `None` to refuse. Inactive users are filtered out after the lookup.
+
+### Logging out
+
+In login mode, logging out of Django alone would be pointless: the next request
+still carries the Access token and logs the user straight back in. So when Django
+logs out a session that login mode created (the admin's "Log out", or any view
+that calls `django.contrib.auth.logout`), the gate turns the response into a
+redirect to Cloudflare's logout endpoint on the same host,
+`/cdn-cgi/access/logout`. Cloudflare clears the application's cookie at once and
+stops accepting the session's tokens within half a minute, so the user has to
+sign in to Access again. This needs no API token and cannot be turned off.
+
+Cloudflare's logout ends the user's Access session for every application in your
+account, not just this one. If the logout view redirects to a page on the same
+site (`LOGOUT_REDIRECT_URL`, `?next=`), Cloudflare sends the browser there
+afterwards (its `returnTo` parameter), which usually shows the Access login page.
+Any other target is dropped, and Cloudflare shows its own logged-out page. Cookies
+the logout view set are kept on the redirect.
+
+For logins Django made itself (a password login behind the gate), set
+`LOGOUT_THROUGH_ACCESS: True` to get the same. It applies only when the logout
+request passed the gate, so put the logout URL under `PROTECTED_PATHS` (the
+admin's is, by default). Logouts done with JavaScript (`fetch`) do not follow the
+redirect into Cloudflare; use a normal form or link.
 
 ## Django REST framework
 
@@ -497,6 +526,7 @@ the configuration:
 | `cloudflare_access.E010` | Only one of `ACCOUNT_ID` and `API_TOKEN` is set. |
 | `cloudflare_access.E011` | The login middleware is not after the gate and `AuthenticationMiddleware`. |
 | `cloudflare_access.E012` | The login middleware is used without the backend in `AUTHENTICATION_BACKENDS`. |
+| `cloudflare_access.E013` | `LOGOUT_THROUGH_ACCESS` is not `True` or `False`. |
 | `cloudflare_access.W001` | Unknown keys in `CLOUDFLARE_ACCESS` (typos). |
 | `cloudflare_access.W002` | `ENABLED` is `False` while `DEBUG` is `False`. |
 | `cloudflare_access.W003` | `TEAM_DOMAIN` does not end in `.cloudflareaccess.com`. |

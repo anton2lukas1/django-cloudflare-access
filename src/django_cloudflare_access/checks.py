@@ -237,6 +237,11 @@ def check_settings(app_configs: Any = None, **kwargs: Any) -> list[CheckMessage]
             )
         )
 
+    if not isinstance(raw["LOGOUT_THROUGH_ACCESS"], bool):
+        messages.append(
+            Error(f"{_key('LOGOUT_THROUGH_ACCESS')} must be True or False.", id=_id(13))
+        )
+
     messages += _check_notifications(raw)
     return messages
 
