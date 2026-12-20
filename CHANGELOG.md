@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Unreleased changes collect under
 `## Next`; a release turns that heading into the version number.
 
+## Next
+
+### Changed
+
+- The README shows the Cloudflare Access login page people see before they reach
+  the site.
+
 ## 1.3.0 (2026-12-20)
 
 ### Added
